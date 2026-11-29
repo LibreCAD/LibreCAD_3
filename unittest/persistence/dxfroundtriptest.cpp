@@ -3763,6 +3763,7 @@ TEST(DxfRoundTripTest, RegeneratedImageReactorDoesNotCloseRawDictionary) {
             if (std::stoi(code) == 2 && value == "*Paper_Space0") hasPaper = true;
         }
         EXPECT_TRUE(hasPaper);
+        output.close();
         boost::filesystem::remove(noImagePath);
         const std::string binaryPath = uniqueTmpDxf("image-source-paper-no-image-binary");
         ASSERT_TRUE(lc::persistence::File::exportFile(doc, binaryPath,
@@ -4108,10 +4109,11 @@ TEST(DxfRoundTripTest, DistinctImageDefinitionsWithSamePathRemainDistinct) {
     doc->insertEntity(removed);
     ASSERT_TRUE(reusable.writeDXF(saved, lc::persistence::File::LIBDXFRW_DXF_R2000));
     EXPECT_EQ(reusable.loss().droppedByType.count("unreferenced dictionaries"), 0u);
-    std::ifstream restored(saved, std::ios::binary);
+    std::ifstream restored(saved);
     const std::string restoredText((std::istreambuf_iterator<char>(restored)), {});
     EXPECT_NE(restoredText.find("FIRST\n"), std::string::npos);
     EXPECT_NE(restoredText.find("SECOND\n"), std::string::npos);
+    restored.close();
     boost::filesystem::remove(source);
     boost::filesystem::remove(saved);
 }
@@ -4219,7 +4221,7 @@ TEST(DxfRoundTripTest, ImageDefinitionXdataRetainsValuesAndRegistersAppIds) {
         if (mode == 16) {
             ASSERT_TRUE(data.count(1005));
             EXPECT_NE(data.at(1005), data.at(5));
-            std::ifstream input(output, std::ios::binary);
+            std::ifstream input(output);
             std::string line, next, second;
             while (std::getline(input, line) && std::getline(input, next)) {
                 if (std::stoi(line) == 3 && next == "SECOND" && std::getline(input, line) &&
@@ -4227,6 +4229,7 @@ TEST(DxfRoundTripTest, ImageDefinitionXdataRetainsValuesAndRegistersAppIds) {
             }
             ASSERT_FALSE(second.empty());
             EXPECT_EQ(data.at(1005).front(), second);
+            input.close();
             lc::entity::Image_CSPtr removed;
             for (const auto& entity : doc->entityContainer().asVector()) {
                 const auto image = std::dynamic_pointer_cast<const lc::entity::Image>(entity);
@@ -4262,7 +4265,7 @@ TEST(DxfRoundTripTest, ImageDefinitionXdataRetainsValuesAndRegistersAppIds) {
             ASSERT_TRUE(lc::persistence::File::exportFile(reopened, output, lc::persistence::File::LIBDXFRW_DXF_R2000).ok);
             const auto reopenedData = readGroups(output, "IMAGEDEF");
             ASSERT_TRUE(reopenedData.count(1005));
-            std::ifstream reopenedFile(output, std::ios::binary);
+            std::ifstream reopenedFile(output);
             second.clear();
             while (std::getline(reopenedFile, line) && std::getline(reopenedFile, next)) {
                 if (std::stoi(line) == 3 && next == "SECOND" && std::getline(reopenedFile, line) &&
@@ -4270,6 +4273,7 @@ TEST(DxfRoundTripTest, ImageDefinitionXdataRetainsValuesAndRegistersAppIds) {
             }
             ASSERT_FALSE(second.empty());
             EXPECT_EQ(reopenedData.at(1005).front(), second);
+            reopenedFile.close();
             lc::entity::Image_CSPtr reopenedTarget;
             for (const auto& entity : reopened->entityContainer().asVector()) {
                 const auto image = std::dynamic_pointer_cast<const lc::entity::Image>(entity);
@@ -4289,7 +4293,7 @@ TEST(DxfRoundTripTest, ImageDefinitionXdataRetainsValuesAndRegistersAppIds) {
             ASSERT_TRUE(lc::persistence::File::exportFile(binaryAgain, output, lc::persistence::File::LIBDXFRW_DXF_R2000).ok);
             const auto againData = readGroups(output, "IMAGEDEF");
             ASSERT_TRUE(againData.count(1005));
-            std::ifstream againFile(output, std::ios::binary);
+            std::ifstream againFile(output);
             second.clear();
             while (std::getline(againFile, line) && std::getline(againFile, next)) {
                 if (std::stoi(line) == 3 && next == "SECOND" && std::getline(againFile, line) &&
