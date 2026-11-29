@@ -1,4 +1,5 @@
 #include <GL/glew.h>
+#include <painters/opengl/glewinit.h>
 
 #include <gtest/gtest.h>
 #include <dirent.h>
@@ -74,10 +75,9 @@ void render(const std::string& dxf, const std::string& output, unsigned int imag
     glfwMakeContextCurrent(window);
 
     glewExperimental = GL_TRUE;
-    GLenum err = glewInit();
-
-    if (err != GLEW_OK) {
-        FAIL() << "GLEW Error: " << glewGetErrorString(err) << std::endl;
+    std::string glewError;
+    if (!lc::viewer::opengl::initialiseGlew(glewError)) {
+        FAIL() << glewError << std::endl;
     }
 
     LOG_INFO << (char*) glGetString(GL_VERSION) << std::endl;

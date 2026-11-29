@@ -1,5 +1,7 @@
 #include "openglrenderpainter.h"
 
+#include "glewinit.h"
+
 OpenglRenderPainter::OpenglRenderPainter(unsigned int width, unsigned int height)
 {
     _renderer= new Renderer();
@@ -11,14 +13,12 @@ OpenglRenderPainter::OpenglRenderPainter(unsigned int width, unsigned int height
 
 void OpenglRenderPainter::create_resources()
 {
-    //On Windows, GLEW context is not shared between libraries. We have to recreate it
-    GLenum err = glewInit();
-
-    if (err != GLEW_OK) {
-        LOG_ERROR << "GLEW Error in lcviewernoqt: " << glewGetErrorString(err) << std::endl;
-    }
-    if (!GLEW_VERSION_2_1) {
-        LOG_ERROR << "OpenGL version 2.1 is not available" << std::endl;
+    // On Windows, GLEW context is not shared between libraries, so this module
+    // initialises its own copy. The helper also accepts the GLX-only GLEW
+    // failure that is normal on Wayland/EGL sessions.
+    std::string glewError;
+    if (!initialiseGlew(glewError)) {
+        LOG_ERROR << "OpenGL initialization failed in lcviewernoqt: " << glewError << std::endl;
     }
 
     OpenglCacherPainter* cp= dynamic_cast<OpenglCacherPainter*>(_cacher_painter);
