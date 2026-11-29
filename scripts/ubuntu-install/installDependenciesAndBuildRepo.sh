@@ -68,6 +68,10 @@ CORE_SUITES="BEZIER_CUBIC.*:BEZIER_QAUDRATIC.*:BEZIER_QUADRATIC.*:BlockOps.*:Bui
 # Settings recovery and malformed-toolbar regressions must block packaging too.
 CORE_SUITES="${CORE_SUITES}:UiSettingsTest.*:MTextCodecTest.*"
 
+# GLEW initialisation must accept a GLX-only GLEW on an EGL context (Wayland).
+# GlewEglContextTest makes that context on the X server, so it must not skip.
+CORE_SUITES="${CORE_SUITES}:GlewInitResultTest.*:GlewEglContextTest.*"
+
 if [ -x ./bin/lcunittest ]; then
     echo "running lcunittest (core suites — blocking)"
     python3 ../scripts/run_required_gtests.py \
