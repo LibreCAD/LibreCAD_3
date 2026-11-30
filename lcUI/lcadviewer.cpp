@@ -13,16 +13,21 @@
 using namespace lc;
 using namespace lc::ui;
 
-QString LCADViewer::glInitializationFailureMessage(const QString& detail)
+QString LCADViewer::glInitializationFailureMessage(const QString& detail, const QString& platformName)
 {
     QString message = tr("The drawing canvas could not initialize OpenGL.");
     if (!detail.isEmpty()) {
         message += QStringLiteral("\n\n") + detail;
     }
-    message += QStringLiteral("\n\n")
-        + tr("If this system uses a Wayland session, start LibreCAD from a "
-             "terminal with QT_QPA_PLATFORM=xcb set in the environment and "
-             "try again.");
+    // Qt's Wayland platform plugins are "wayland" and its "wayland-*"
+    // variants. On any other platform LibreCAD already runs without Wayland,
+    // so switching to xcb is no help.
+    if (platformName.startsWith(QLatin1String("wayland"))) {
+        message += QStringLiteral("\n\n")
+            + tr("If this system uses a Wayland session, start LibreCAD from a "
+                 "terminal with QT_QPA_PLATFORM=xcb set in the environment and "
+                 "try again.");
+    }
     return message;
 }
 
@@ -193,7 +198,7 @@ void LCADViewer::reportGlInitializationFailure(const QString& detail)
     }
 
     LOG_ERROR << "OpenGL initialization failed: " << detail.toStdString() << std::endl;
-    _glInitializationFailure = glInitializationFailureMessage(detail);
+    _glInitializationFailure = glInitializationFailureMessage(detail, QGuiApplication::platformName());
     _hookManager.cancel();
     startSelectPos = QPoint();
     _mouseScrollKeyActive = false;

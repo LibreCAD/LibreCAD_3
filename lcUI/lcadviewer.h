@@ -102,10 +102,11 @@ public:
      *
      * The drawing canvas cannot render without a working GL context. A
      * failure used to leave a transparent widget with only a log line; this
-     * message states the cause and the known Wayland workaround so the user
-     * has something actionable to try.
+     * message states the cause so the user has something actionable to try.
+     * When `platformName` (QGuiApplication::platformName()) is a Wayland
+     * platform it also suggests running on xcb instead.
      */
-    static QString glInitializationFailureMessage(const QString& detail);
+    static QString glInitializationFailureMessage(const QString& detail, const QString& platformName);
 
     void autoScale() const {
         if (_glInitializationFailure.isEmpty()

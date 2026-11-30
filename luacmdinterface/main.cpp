@@ -12,6 +12,7 @@
 #include <managers/pluginmanager.h>
 #include <managers/luacustomentitymanager.h>
 #include <painters/createpainter.h>
+#include <painters/opengl/glewinit.h>
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 
@@ -164,14 +165,9 @@ int main(int argc, char** argv) {
     glfwMakeContextCurrent(window);
 
     glewExperimental = GL_TRUE;
-    GLenum err = glewInit();
-
-    if (err != GLEW_OK) {
-        LOG_ERROR << "GLEW Error: " << glewGetErrorString(err) << std::endl;
-        exit(1);
-    }
-    if (!GLEW_VERSION_2_1) {
-        LOG_ERROR << "OpenGL version 2.1 is not available" << std::endl;
+    std::string glewError;
+    if (!lc::viewer::opengl::initialiseGlew(glewError)) {
+        LOG_ERROR << glewError << std::endl;
         exit(1);
     }
 

@@ -73,6 +73,7 @@ lckernel/math/testmatrices.cpp
 lckernel/geometry/beziertest.cpp
 lcviewernoqt/testselection.cpp
 lcviewernoqt/canvasscaletest.cpp
+lcviewernoqt/glewinittest.cpp
 lcviewernoqt/fontbooktest.cpp
 lcviewernoqt/mtextdrawtest.cpp
 lcviewernoqt/mtextlayouttest.cpp
@@ -279,6 +280,7 @@ if(WITH_RENDERING_UNITTESTS)
     set(src
         ${src}
         rendering/renderingtest.cpp
+        rendering/glewegltest.cpp
     )
 endif()
 

@@ -83,7 +83,7 @@ if errorlevel 1 exit /b 1
 
 REM Keep the full persistence contract and Lua parity/settings tests required,
 REM not only the scripting smoke subset. The runner rejects absent suites.
-"%Python_EXECUTABLE%" ..\..\scripts\run_required_gtests.py --binary lcunittest.exe --filter="LuaFixture.*:UiSettingsTest.*:DxfRoundTripTest.*:DxfExportTest.*:FormatTest.*:DocumentSourceTest.*:MTextCodecTest.*"
+"%Python_EXECUTABLE%" ..\..\scripts\run_required_gtests.py --binary lcunittest.exe --filter="LuaFixture.*:UiSettingsTest.*:DxfRoundTripTest.*:DxfExportTest.*:FormatTest.*:DocumentSourceTest.*:MTextCodecTest.*:GlewInitResultTest.*:LcadViewerGlInitialization.*"
 if errorlevel 1 exit /b 1
 
 WinDeployQt --include-plugins qoffscreen librecad.exe

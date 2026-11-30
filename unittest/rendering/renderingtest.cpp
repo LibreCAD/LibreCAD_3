@@ -1,4 +1,5 @@
 #include <GL/glew.h>
+#include <painters/opengl/glewinit.h>
 
 #include <gtest/gtest.h>
 #include <dirent.h>
@@ -39,6 +40,32 @@ void resetConfig(int* imageWidth, int* imageHeight, int* x, int* y, int* w, int*
     *tolerance = DEFAULT_TOLERANCE;
 }
 
+namespace {
+// Releases what render() set up on every way out of it, including a fatal
+// gtest failure, which returns only from render() itself. The painter goes
+// first, while its context is still current.
+struct RenderSession {
+    bool glfwInitialised = false;
+    GLFWwindow* window = nullptr;
+    lc::viewer::LcPainter* painter = nullptr;
+    lc::viewer::DocumentCanvas* canvas = nullptr;
+
+    ~RenderSession() {
+        if (canvas != nullptr) {
+            canvas->setPainter(nullptr);
+        }
+        delete painter;
+        if (window != nullptr) {
+            glfwDestroyWindow(window);
+        }
+        if (glfwInitialised) {
+            glfwTerminate();
+        }
+    }
+};
+}
+
+// Fails fatally on any setup error; call it inside ASSERT_NO_FATAL_FAILURE.
 void render(const std::string& dxf, const std::string& output, unsigned int imageWidth, unsigned int imageHeight,
             int x, int y, int w, int h) {
     auto _storageManager = std::make_shared<lc::storage::StorageManagerImpl>();
@@ -52,11 +79,11 @@ void render(const std::string& dxf, const std::string& output, unsigned int imag
                                );
     _canvas->background().connect<lc::viewer::drawable::GradientBackground, &lc::viewer::drawable::GradientBackground::draw>(_gradientBackground.get());
 
-    lc::viewer::LcPainter* lcPainter;
+    RenderSession session;
     if(!glfwInit()) {
-        LOG_ERROR << "Failed to initialize GLFW";
-        return;
+        FAIL() << "Failed to initialize GLFW";
     }
+    session.glfwInitialised = true;
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
@@ -64,28 +91,27 @@ void render(const std::string& dxf, const std::string& output, unsigned int imag
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
     glfwWindowHint(GLFW_DOUBLEBUFFER, GL_FALSE);
 
-    GLFWwindow* window;
-    window = glfwCreateWindow(imageWidth, imageHeight, "LibreCAD", nullptr, nullptr);
-    if(window == nullptr) {
-        glfwTerminate();
+    session.window = glfwCreateWindow(imageWidth, imageHeight, "LibreCAD", nullptr, nullptr);
+    if(session.window == nullptr) {
         FAIL() << "Failed opening GLFW: " << std::endl;
     }
 
-    glfwMakeContextCurrent(window);
+    glfwMakeContextCurrent(session.window);
 
     glewExperimental = GL_TRUE;
-    GLenum err = glewInit();
-
-    if (err != GLEW_OK) {
-        FAIL() << "GLEW Error: " << glewGetErrorString(err) << std::endl;
+    std::string glewError;
+    if (!lc::viewer::opengl::initialiseGlew(glewError)) {
+        FAIL() << glewError << std::endl;
     }
 
     LOG_INFO << (char*) glGetString(GL_VERSION) << std::endl;
 
-    lcPainter = lc::viewer::createOpenGLPainter(nullptr, imageWidth, imageHeight);
+    session.painter = lc::viewer::createOpenGLPainter(nullptr, imageWidth, imageHeight);
+    lc::viewer::LcPainter* lcPainter = session.painter;
 
     lcPainter->create_resources();
     _canvas->setPainter(lcPainter);
+    session.canvas = _canvas.get();
 
     // Set device width/height
     _canvas->newDeviceSize(imageWidth, imageHeight);
@@ -102,6 +128,9 @@ void render(const std::string& dxf, const std::string& output, unsigned int imag
     glFinish();
 
     FILE* out = fopen(output.c_str(), "wb");
+    if (out == nullptr) {
+        FAIL() << "Cannot write " << output;
+    }
     GLubyte pixel_data[3*imageWidth*imageHeight];
     short TGAhead[] = { 0, 2, 0, 0, 0, 0, static_cast<short>(imageWidth), static_cast<short>(imageHeight), 24 };
 
@@ -110,45 +139,39 @@ void render(const std::string& dxf, const std::string& output, unsigned int imag
     fwrite(&TGAhead,sizeof(TGAhead),1,out);
     fwrite(pixel_data, 3*imageWidth*imageHeight, 1, out);
     fclose(out);
-
-    glfwDestroyWindow(window);
-    delete lcPainter;
 }
 
 bool checkRender(const std::string& image1, const std::string& image2, float tolerance) {
-    std::fstream f1;
-    f1.open(image1, std::ios::in);
+    std::ifstream f1(image1, std::ios::binary);
     if(f1.fail()) {
         std::cerr << "File " << image1 << " can't be opened" << std::endl;
         return false;
     }
 
-    std::fstream f2;
-    f2.open(image2, std::ios::in);
+    std::ifstream f2(image2, std::ios::binary);
     if(f2.fail()) {
         std::cerr << "File " << image2 << " can't be opened" << std::endl;
         return false;
     }
 
+    // get() returns an int: a byte as 0..255, or EOF. Stored in a char, EOF
+    // was never seen where char is unsigned (arm64 Linux), so the loop never
+    // ended there; where char is signed, bytes above 127 compared as negative.
+    using traits = std::istream::traits_type;
     auto channelTolerance = 256.0 * (tolerance / 100.0);
-    char c1 = '0';
-    char c2 = '0';
-    while((c1 != EOF) && (c2 != EOF)){
-        c1 = f1.get();
-        c2 = f2.get();
+    for (;;) {
+        const traits::int_type c1 = f1.get();
+        const traits::int_type c2 = f2.get();
+
+        if (traits::eq_int_type(c1, traits::eof()) || traits::eq_int_type(c2, traits::eof())) {
+            // Both images must end together.
+            return traits::eq_int_type(c1, c2);
+        }
 
         if(c1 < c2 - channelTolerance || c1 > c2 + channelTolerance){
             return false;
         }
-
-        if((c1 == EOF) ^ (c2 == EOF)) {
-            return false;
-        }
     }
-    f1.close();
-    f2.close();
-
-    return true;
 }
 
 TEST(RenderingTest, Test) {
@@ -232,7 +255,8 @@ TEST(RenderingTest, Test) {
             std::cout << "Box " << x << ";" << y << " - " << w << "*" << h << std::endl;
             std::cout << "Tolerance " << tolerance << std::endl;
 
-            render(dxfFile, resultFile, imageW, imageH, x, y, w, h);
+            ASSERT_NO_FATAL_FAILURE(render(dxfFile, resultFile, imageW, imageH, x, y, w, h))
+                << "Failed rendering " << dxfFile;
             ASSERT_TRUE(checkRender(expectedFile, resultFile, tolerance)) << "Failed with " << expectedFile;
 
             dxfFound = false; //Prevent running the test more than once

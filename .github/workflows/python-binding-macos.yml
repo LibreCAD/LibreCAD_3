@@ -127,7 +127,7 @@ jobs:
           set -euo pipefail
           QT_QPA_PLATFORM=offscreen "$PYTHON_EXECUTABLE" scripts/run_required_gtests.py \
             --binary "$GITHUB_WORKSPACE/build/bin/lcunittest" \
-            --filter='LuaFixture.*:UiSettingsTest.*:DxfRoundTripTest.*:DxfExportTest.*:FormatTest.*:DocumentSourceTest.*:MTextCodecTest.*' \
+            --filter='LuaFixture.*:UiSettingsTest.*:DxfRoundTripTest.*:DxfExportTest.*:FormatTest.*:DocumentSourceTest.*:MTextCodecTest.*:GlewInitResultTest.*:LcadViewerGlInitialization.*' \
             2>&1 | tee build/persistence-settings-required-tests.log
 
       - name: Install LibreCAD
