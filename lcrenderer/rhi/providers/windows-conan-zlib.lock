@@ -1,0 +1,9 @@
+{
+    "version": "0.5",
+    "requires": [
+        "zlib/1.3.2#1cb806da49011867778ffb6ac7190fcb"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

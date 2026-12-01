@@ -2236,6 +2236,14 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertNotIn('- name: Build pinned source-submodule persistence SDK',self.text)
         self.assertNotIn('build_libdxfrw.py',self.text)
 
+    def assert_windows_conan_seed(self, command):
+        seed='lcrenderer/rhi/providers/windows-conan-zlib.lock'
+        self.assertEqual(seed,command[command.index('--lockfile')+1])
+        self.assertIn('--lockfile-partial',command);self.assertIn('--lockfile-clean',command)
+        lock=json.loads((inventory.REPO_ROOT/seed).read_text())
+        self.assertEqual(dict(version='0.5',requires=['zlib/1.3.2#1cb806da49011867778ffb6ac7190fcb'],
+                              build_requires=[],python_requires=[],config_requires=[]),lock)
+
     def test_windows_setup_validates_metadata_before_install_and_locks_the_same_route(self):
         code=self.text.split('- name: Restore Windows core binaries and exact per-case toolchains',1)[1]
         code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n      - name:',1)[0])
@@ -2258,6 +2266,8 @@ class SourceWorkflowTests(unittest.TestCase):
                     self.assertIn('&:with_renderer_tests='+str(profile=='rhi'),before)
         for i in graphs:
             before,check,install,after=commands[i:i+4]
+            self.assert_windows_conan_seed(before)
+            self.assertNotIn('--lockfile-partial',install);self.assertNotIn('--lockfile-clean',install)
             self.assertIn('--build=never',before);self.assertIn('--build=never',install)
             for command in (before,install):
                 self.assertIn(['-c','tools.cmake.cmaketoolchain:user_presets='],[command[j:j+2] for j in range(len(command)-1)])
@@ -2283,6 +2293,7 @@ class SourceWorkflowTests(unittest.TestCase):
         commands=[c.args[0] for c in run.call_args_list];graphs=[c for c in commands if c[:3]==['conan','graph','info']]
         self.assertEqual(8,len(graphs))
         for command in graphs:
+            self.assert_windows_conan_seed(command)
             self.assertIn('&:with_unittests=False',command);self.assertIn('&:with_renderer_tests=False',command)
             self.assertIn('--build=never',command)
             self.assertIn('tools.cmake.cmaketoolchain:generator=Ninja',command)
@@ -2300,7 +2311,8 @@ class SourceWorkflowTests(unittest.TestCase):
                      patch.object(subprocess,'run') as run:
                     exec(compile(code,'unchanged host toolchain route','exec'),{})
                     commands=[c.args[0] for c in run.call_args_list]
-                    self.assertEqual(1,sum(c[:3]==['conan','graph','info'] for c in commands))
+                    graphs=[c for c in commands if c[:3]==['conan','graph','info']]
+                    self.assertEqual(1,len(graphs));self.assert_windows_conan_seed(graphs[0])
                     self.assertEqual(1,sum(c[:2]==['conan','install'] for c in commands))
                     self.assertTrue(all('tools.cmake.cmaketoolchain:generator=Ninja' not in c for c in commands))
 

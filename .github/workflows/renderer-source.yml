@@ -206,6 +206,11 @@ jobs:
           else:
               kind='cli' if scope.startswith('cli') else scope
               names=[kind+'-'+os.environ['R1_HOST_PROFILE']+('' if tests else '-no-tests')]
+          # Conan Center's newer zlib 1.4 changes package IDs for Boost and
+          # FreeType, for which this MSVC binary configuration is unavailable.
+          # Seed only the previously validated zlib recipe; resolve every other
+          # recipe afresh and retain strict generated-lock/binary-route checks.
+          seed=Path('lcrenderer/rhi/providers/windows-conan-zlib.lock')
           runtimes=set()
           for name in names:
               options=case_options(name)
@@ -223,7 +228,8 @@ jobs:
               graph=Path('build-r1')/('conan-'+name+'-preflight.json')
               lock=Path('build-r1')/('conan-'+name+'.lock')
               route=Path('build-r1')/('conan-'+name+'-route.json')
-              subprocess.run(['conan','graph','info',*common,'--format=json','--out-file',str(graph),
+              subprocess.run(['conan','graph','info',*common,'--lockfile',str(seed),'--lockfile-partial',
+                              '--lockfile-clean','--format=json','--out-file',str(graph),
                               '--lockfile-out',str(lock)],check=True)
               # graph info may exit zero despite Missing binaries. Inspect its
               # actual nodes before install; never infer availability from rc=0.
