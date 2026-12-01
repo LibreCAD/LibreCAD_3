@@ -67,7 +67,10 @@ if(WITH_RENDERER_TESTS)
     # and untracked files. This is not a whole-project or SDK source manifest.
     set(_rhi_inputs CMakeLists.txt lcviewernoqt/CMakeLists.txt
         lcviewernoqt/cmake/RendererOptions.cmake lcviewernoqt/painters/renderframe.cpp
-        lcviewernoqt/painters/renderframe.h lcrenderer/rhi/CMakeLists.txt
+        lcviewernoqt/painters/renderframe.h lcviewernoqt/painters/pathfill.cpp lcviewernoqt/painters/pathframe.cpp lcviewernoqt/painters/pathframe.h
+        lcviewernoqt/painters/pathgeometry.cpp lcviewernoqt/painters/pathgeometry.h
+        lcviewernoqt/painters/pathnumeric_p.h lcviewernoqt/painters/pathrecorder.cpp
+        lcviewernoqt/painters/pathrecorder.h lcviewernoqt/painters/pathstroke.cpp lcrenderer/rhi/CMakeLists.txt
         lcrenderer/rhi/renderer.cpp lcrenderer/rhi/renderer.h lcrenderer/rhi/shader_p.h lcrenderer/rhi/device_p.h
         lcrenderer/rhi/shaders/triangles.vert lcrenderer/rhi/shaders/triangles.frag
         lcrenderer/rhi/tests/buildtest.cpp lcrenderer/rhi/tests/headercheck.cpp

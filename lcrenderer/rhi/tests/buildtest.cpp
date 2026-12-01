@@ -1,6 +1,8 @@
 #include "renderer.h"
 #include "shader_p.h"
 #include "device_p.h"
+#include "painters/pathgeometry.h"
+#include "painters/pathframe.h"
 #include <QFile>
 #include <QGuiApplication>
 #include <QCryptographicHash>
@@ -28,6 +30,7 @@ namespace {
 using lc::rhi::Api;
 using lc::viewer::render::Frame;
 using lc::viewer::render::Snapshot;
+using lc::viewer::render::Coverage;
 std::unique_ptr<QGuiApplication> app;
 int appArgc = 1;
 char appName[] = "lcrenderertest";
@@ -358,6 +361,112 @@ TEST_F(RenderBuildTest, PremultipliedAlpha) {
     const auto result = renderer->render(f);
     pixel(result, 10, 10, {{128, 0, 64, 191}});
     pixel(result, 1, 1, {{0, 0, 128, 128}});
+}
+TEST_F(RenderBuildTest, UnionCoverageBlendsOnceAndPreservesDrawOrder) {
+    Frame f; f.width = f.height = 16; f.clear = {{0, 0, 0, 0}};
+    const std::array<lc::viewer::render::Vertex, 3> red{{
+        {1, 1, .5f, 0, 0, .5f}, {15, 1, .5f, 0, 0, .5f}, {1, 15, .5f, 0, 0, .5f}}};
+    f.vertices.insert(f.vertices.end(), red.begin(), red.end());
+    f.vertices.insert(f.vertices.end(), red.begin(), red.end());
+    for (auto v : red) { v.r = 0; v.b = .5f; f.vertices.push_back(v); }
+    f.draws = {{0, 6, false, Coverage::Union}, {6, 3, false, Coverage::Triangles}};
+    auto once = renderer->render(f);
+    EXPECT_EQ(2u, once.drawCount); EXPECT_EQ(0u, once.indexedDrawCount);
+    pixel(once, 3, 3, {{64, 0, 128, 191}});
+    f.draws = {{0, 3, false, Coverage::Union}, {3, 3, false, Coverage::Union},
+               {6, 3, false, Coverage::Triangles}};
+    auto separate = renderer->render(f);
+    EXPECT_EQ(3u, separate.drawCount);
+    pixel(separate, 3, 3, {{96, 0, 128, 223}});
+    pixel(once, 3, 3, {{64, 0, 128, 191}}); // Prior snapshots stay owned.
+}
+TEST_F(RenderBuildTest, RecordedStrokePreparationRendersEachCommandOnceInOrder) {
+    using namespace lc::viewer::render;
+    PathRecorder recorder; recorder.antialias(false); recorder.lineWidth(6);
+    const auto duplicate = [&] {
+        recorder.moveTo({2,8}); recorder.lineTo({14,8});
+        recorder.moveTo({2,8}); recorder.lineTo({14,8}); recorder.stroke();
+    };
+    recorder.source(1,0,0,.5); duplicate();
+    recorder.source(0,0,1,.5); duplicate();
+    ASSERT_EQ(2u, recorder.commands().size());
+    PreparedFrameBuilder builder(16,16,{{0,0,0,0}});
+    builder.append(prepareStroke(recorder.commands()[0]));
+    builder.append(prepareStroke(recorder.commands()[1]));
+    auto frame = std::move(builder).finish();
+    ASSERT_EQ(2u, frame.draws.size());
+    const auto result = renderer->render(frame);
+    EXPECT_EQ(2u, result.drawCount);
+    pixel(result, 5, 8, {{64,0,128,191}});
+    // A normal triangle draw exposes the overdraw that coverage union prevents.
+    frame.draws[0].coverage = Coverage::Triangles;
+    pixel(renderer->render(frame), 5, 8, {{96,0,128,223}});
+}
+TEST_F(RenderBuildTest, RecordedFillAndStrokePreserveHoleAndOrder) {
+    using namespace lc::viewer::render;
+    PathRecorder recorder; recorder.antialias(false);
+    recorder.source(1,0,0,.5);
+    recorder.rectangle({2,2},12,12); recorder.rectangle({6,6},4,4); recorder.fill();
+    recorder.source(0,0,1,.5); recorder.lineWidth(2);
+    recorder.moveTo({1,8}); recorder.lineTo({15,8}); recorder.stroke();
+    ASSERT_EQ(2u, recorder.commands().size());
+    const auto fill = prepareFill(recorder.commands()[0], FillRule::EvenOdd);
+    const auto stroke = prepareStroke(recorder.commands()[1]);
+    ASSERT_FALSE(fill.triangles.empty()); ASSERT_FALSE(stroke.triangles.empty());
+    PreparedFrameBuilder fillFirst(16,16,{{0,0,0,0}});
+    fillFirst.append(fill); fillFirst.append(stroke);
+    const auto first = renderer->render(std::move(fillFirst).finish());
+    EXPECT_EQ(2u, first.drawCount);
+    pixel(first, 4, 8, {{64,0,128,191}}); // Stroke over fill.
+    pixel(first, 8, 8, {{0,0,128,128}});  // Stroke through the hole.
+    pixel(first, 4, 4, {{128,0,0,128}});  // Fill without stroke.
+    pixel(first, 0, 0, {{0,0,0,0}});      // Outside both.
+    PreparedFrameBuilder strokeFirst(16,16,{{0,0,0,0}});
+    strokeFirst.append(stroke); strokeFirst.append(fill);
+    const auto second = renderer->render(std::move(strokeFirst).finish());
+    EXPECT_EQ(2u, second.drawCount);
+    pixel(second, 4, 8, {{128,0,64,191}}); // Fill over stroke.
+    pixel(second, 8, 8, {{0,0,128,128}});
+    pixel(second, 4, 4, {{128,0,0,128}});
+    pixel(second, 0, 0, {{0,0,0,0}});
+    pixel(first, 4, 8, {{64,0,128,191}}); // The previous snapshot remains owned.
+}
+TEST_F(RenderBuildTest, OrderedCoverageAllowsMixedIndexedAndNonIndexedRanges) {
+    Frame f; f.width = f.height = 16; f.clear = {{0, 0, 0, 0}};
+    f.vertices = {{1,1,0,.5f,0,.5f}, {15,1,0,.5f,0,.5f}, {15,15,0,.5f,0,.5f}, {1,15,0,.5f,0,.5f},
+                  {2,2,0,0,.5f,.5f}, {14,2,0,0,.5f,.5f}, {2,14,0,0,.5f,.5f}};
+    f.indices = {0, 0,1,2, 0,2,3}; // A valid indexed range need not start at a multiple of three.
+    f.draws = {{1,6,true,Coverage::Union}, {4,3,false,Coverage::Union}};
+    const auto result = renderer->render(f);
+    EXPECT_EQ(2u, result.drawCount); EXPECT_EQ(1u, result.indexedDrawCount);
+    pixel(result, 3, 3, {{0, 64, 128, 191}});
+    pixel(result, 12, 12, {{0, 128, 0, 128}});
+}
+TEST_F(RenderBuildTest, UnionCoverageRecyclesStencilWithoutErasingColor) {
+    Frame f; f.width = f.height = 16; f.clear = {{0, .2f, 0, .2f}};
+    f.vertices = {{1,1,0,0,0,0}, {15,1,0,0,0,0}, {1,15,0,0,0,0},
+                  {1,1,.5f,0,0,.5f}, {15,1,.5f,0,0,.5f}, {1,15,.5f,0,0,.5f},
+                  {1,1,.5f,0,0,.5f}, {15,1,.5f,0,0,.5f}, {1,15,.5f,0,0,.5f}};
+    for (int i = 0; i < 511; ++i) f.draws.push_back({0,3,false,Coverage::Union});
+    f.draws.push_back({3,6,false,Coverage::Union});
+    const auto result = renderer->render(f);
+    EXPECT_EQ(512u, result.drawCount);
+    pixel(result, 3, 3, {{128, 26, 0, 153}});
+    pixel(result, 14, 14, {{0, 51, 0, 51}});
+}
+TEST_F(RenderBuildTest, CoverageTargetRecreationAndLegacyRecovery) {
+    const auto legacy = renderer->render(ordinary());
+    Frame f; f.width = 65; f.height = 49; f.clear = {{0,0,0,0}};
+    f.vertices = {{1,1,.5f,0,0,.5f}, {15,1,.5f,0,0,.5f}, {1,15,.5f,0,0,.5f},
+                  {1,1,.5f,0,0,.5f}, {15,1,.5f,0,0,.5f}, {1,15,.5f,0,0,.5f}};
+    f.draws = {{0,6,false,Coverage::Union}};
+    pixel(renderer->render(f), 3, 3, {{128,0,0,128}}); // Upgrade color-only target.
+    f.width = 97; f.height = 73;
+    pixel(renderer->render(f), 3, 3, {{128,0,0,128}}); // Recreate stencil on resize.
+    EXPECT_FALSE(renderer->render(Frame{}).targetReady);
+    pixel(renderer->render(f), 3, 3, {{128,0,0,128}}); // Recreate after suspension.
+    pixel(renderer->render(ordinary()), 10, 10, {{255,0,0,255}});
+    pixel(legacy, 10, 10, {{255,0,0,255}});
 }
 TEST_F(RenderBuildTest, RejectsInvalidThenRecovers) {
     auto f = ordinary(); f.vertices[0].x = std::numeric_limits<float>::infinity();

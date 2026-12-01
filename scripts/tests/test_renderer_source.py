@@ -317,6 +317,7 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('build_contract::pinnedFixture',source)
         self.assertIn('"spline"',source)
         self.assertIn('painters/pathgeometry.h',runner.CPU_PUBLIC_HEADERS)
+        self.assertIn('painters/pathframe.h',runner.CPU_PUBLIC_HEADERS)
 
     def test_r2_1_contract_ids_are_in_the_ordinary_cpu_suite(self):
         cases=inventory.validate_case_manifest()
@@ -395,7 +396,7 @@ class SourceBuildTests(unittest.TestCase):
         for flag in ('WITH_QT_UI','WITH_PYTHONSCRIPT','WITH_LEGACY_OPENGL_RENDERER','WITH_PERSISTENCE'):
             self.assertIn('-D'+flag+':BOOL=OFF',configure)
         self.assertEqual(['lcrenderer_source_checks'],build[build.index('--target')+1:build.index('--parallel')])
-        self.assertEqual(7,len(record['cpu_headers']['objects_sha256']))
+        self.assertEqual(8,len(record['cpu_headers']['objects_sha256']))
         self.assertEqual(set(runner.SOURCE_PRIVATE_PCH),set(record['source_checks']['private_pch']))
         self.assertEqual(set(runner.SOURCE_PRIVATE_PCH),set(record['private_pch']))
         self.assertNotIn('kernel_pch',record);self.assertNotIn('kernel_pch',record['source_checks'])
@@ -417,7 +418,7 @@ class SourceBuildTests(unittest.TestCase):
         record=json.loads((directory/'source-build.json').read_text())
         self.assertEqual(['S.A','S.B'],record['cpu_discovered_ids'])
         self.assertEqual(record['cpu_discovered_ids'],record['cpu_executed_ids'])
-        self.assertEqual(7,len(record['cpu_headers']['objects_sha256']))
+        self.assertEqual(8,len(record['cpu_headers']['objects_sha256']))
 
     def test_aggregate_compilation_cannot_restart_the_total_source_deadline(self):
         self.args.timeout=300;observed=[]
@@ -1819,10 +1820,10 @@ class CpuHeaderContractTests(unittest.TestCase):
 
     def test_independent_configured_consumers_require_real_nonempty_outputs(self):
         result=runner.cpu_header_contract(self.build)
-        self.assertEqual('14',result['standard']);self.assertEqual(7,len(result['configured_sources_sha256']))
+        self.assertEqual('14',result['standard']);self.assertEqual(8,len(result['configured_sources_sha256']))
         with self.assertRaisesRegex(ValueError,'not compiled'):runner.cpu_header_contract(self.build,True)
         for p in (self.build/'lcviewernoqt/cpu-headers/objects-Release.txt').read_text().splitlines():Path(p).write_bytes(b'synthetic-object')
-        self.assertEqual(7,len(runner.cpu_header_contract(self.build,True)['objects_sha256']))
+        self.assertEqual(8,len(runner.cpu_header_contract(self.build,True)['objects_sha256']))
 
     def test_cpp17_other_languages_and_foreign_or_missing_sources_fail(self):
         path=self.build/'.cmake/api/v1/reply/lcviewer_cpu_headercheck.json';original=json.loads(path.read_text())

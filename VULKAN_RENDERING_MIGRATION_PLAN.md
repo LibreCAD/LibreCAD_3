@@ -1,7 +1,8 @@
 # Vulkan rendering migration plan
 
-Status: modular/API refinement active 2026-10-29; R0 remains active and unaccepted.
-Provisional R1, R2.1, R2.2 and R2.3 implementation are authorized; R2.4–R7 remain proposed.
+Status: full-plan implementation active 2026-12-01; R0 remains active and unaccepted.
+The current goal authorizes implementation throughout the plan. Acceptance,
+default cutover, releases and legacy retirement still require their stated evidence.
 Baseline: LibreCAD 3
 `132265a0573253980451facf9109678f8bffe743`, branch `fix/msvc-eigen-include`.
 All platform acceptance gates below remain open. R0 is implementing standalone
@@ -37,7 +38,23 @@ all60 source tuples (12 per architecture). This is latest-per-tuple proof across
 attempts1/2:59 initial successes plus one unchanged-budget Intel CLI retry, not
 sixty fresh second-attempt executions or pristine first-attempt success.
 
-### Current PR #453 correction boundary — 2026-10-29
+### Current full-plan implementation — 2026-12-01
+
+The active user goal is to implement this plan completely. Begin R2.4 by
+connecting bounded CPU-prepared non-antialiased solid strokes and fills to
+ordered offscreen QRhi coverage domains. A translucent command must blend its overlapping
+triangles once, while distinct commands retain order. Validate float packing
+with headroom for GPU transforms within the existing 0.25-pixel budget, preserve
+implicit Frame behavior, and test actual Vulkan and Metal execution. Full
+cross-device transform/raster error certification and valid large-coordinate
+clipping remain open; the provisional reserve may reject such inputs. This work does
+not yet implement antialiasing, gradients, hatch-mask intersection, widget hosts, assets, caches or production
+viewer/CLI integration. Legacy remains default until the plan's cutover gates
+are met. Physical hardware, D1–D6, package, release and retirement acceptance
+remain open until independently evidenced; upstream reconciliation is separate.
+The earlier provisional-authorization language below is historical.
+
+### Previous PR #453 correction boundary — 2026-10-29
 
 On 2026-10-29 the owner requested a compact modular/API refinement. The
 `cf77a989` baseline completed all60 source profiles across five platforms;
@@ -4048,6 +4065,7 @@ the moving documentation is not a version-14 provider pin.
 
 | Date | State | Scope and next action |
 |---|---|---|
+| 2026-12-01 | R2.4 ordered solid coverage locally validated | Ordered Frame ranges and a checked bridge feed non-antialiased solid prepared geometry to QRhi, with one stencil coverage domain per command. Mac ARM64 Metal and Linux ARM64 software Vulkan each pass335 CPU and28 RHI tests, including mixed ranges, translucent order, real stroke/fill preparation, holes, stencil recycling and recovery. The strict Vulkan source runner verifies20 layer instances/devices, synchronization enabled and zero errors;882 local script tests pass with12 expected Mac skips. Preserve the initial test-macro, Linux Qt-path and older-layer-format failures with the corrected runs in `build/renderer-evidence/r24-ordered-coverage-20261201/`. Antialiasing, gradients, hatch-mask intersection, widget integration and cross-device error certification remain open. Fresh five-platform source verification is required; hardware and phase gates are not promoted. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-10-29 | Modular/API refinement locally validated | Consolidate target teardown, report the full texture interval, return owned recorder snapshots from temporaries, and carry Region certificates and work into preparation. The `cf77a989` baseline passed all60 source profiles after one unchanged-budget Intel retry; its proof does not qualify the new candidate. Fresh Mac ARM64 passes556 CPU/Python/persistence IDs,22 Metal IDs and874 scripts (12 expected skips); standalone C++14 sanitizers reproduce the old recorder use-after-free and pass the new code. Evidence: `build/renderer-evidence/pr453-ten-fixes-20261028.55Ne2l/local-modular-refinement/` and `local-recorder-accessors/`. Run final plan checks and a fresh all60-profile source cohort. Keep legacy default, existing assertions/budgets and all gates; upstream reconciliation remains separate. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-10-28 | Approved ARM source route and bounded Windows scheduling | Owner explicitly authorizes the distinct ARM virtual Metal R1 source route. Require actual ARM Metal plus selected-ID-matched AppleParavirtGPU/type1/nonzero uint64 identity; retain every Intel/default/contradictory-host assertion and all hardware templates. Only the exact new source/offscreen tuple is additive; R2–R7, widgets and packages reject it. Diagnose bb3707's two Windows initial-source300s timeouts as VS project serialization; library lanes use Ninja with the Conan-selected MSVC194/x64 environment, while host lanes retain Visual Studio. Admit only the exact owned Ninja/MSVC PCH filename; every target/test and300/1200 limits remain. Frozen Mac554 CPU/Python/persistence +22 Metal and874 scripts complete (12 expected Mac skips);191 configurations/252 requirements, focused rejection/activation/cache tests and generation-only Conan/CMake probes pass. Evidence: build/renderer-evidence/pr453-ten-fixes-20261028.55Ne2l/local-arm-ninja-final/ and hosted/windows-ninja-*-generation/. Retain bb3707's57-success/5-failure cohort as unqualified; fresh exact-SHA all60 CI and final maintenance remain required. Legacy default, all acceptance gates and separate upstream reconciliation remain. Exemption: .gitignore retains the merged generated build-r1 exclusion and two hand-maintained renderer CMake inclusions. |
 | 2026-10-28 | Route the pinned Qt installer log to owned evidence | Keep the pinned aqt3.3.0/action and active stock logging; supported LOG_CFG sends its file output to the absolute owned build-r1 log, with INI/log retained. No new ignores or source cleanup. The actual pinned wheel CLI proves default root dirt, clean configured execution, append behavior and untouched unrelated dirt still rejected by the guard. All867 scripts complete (12 expected Mac skips);19 workflow tests pass. Native554 CPU/Python/persistence +22 Metal evidence is reused after every source/helper digest compares unchanged. Evidence: build/renderer-evidence/pr453-ten-fixes-20261028.55Ne2l/local-aqt-log-followup/ and hosted/aqt330-clean-source/. Retain0911 source-guard failures as unqualified; require final maintenance and fresh exact-SHA all60 CI. Intel virtual source scope stays; the ARM virtual route or physical runner awaits the owner decision. Existing targets/assertions,300/1200 limits, compiler flags, legacy default and all acceptance gates remain; upstream reconciliation stays separate. Exemption: .gitignore retains the merged generated build-r1 exclusion and two hand-maintained renderer CMake inclusions. |

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "painters/pathrecorder.h"
 #include "painters/pathgeometry.h"
+#include "painters/pathframe.h"
 #include "buildcontracts_config.h"
 #include <rapidjson/document.h>
 #include <boost/multiprecision/cpp_bin_float.hpp>
@@ -1712,4 +1713,61 @@ TEST(CpuFillTest, CurveRefinementChargesDiscardedAttemptsWithinTheOriginalBatchB
     FillLimits batch;batch.work=2*(fill.visited+1)-1;
     EXPECT_EQ("fill-work-limit",diagnostic([&]{prepareFills({command,command},FillRule::EvenOdd,batch);}));
     EXPECT_FALSE(prepareFill(command).triangles.empty());
+}
+
+TEST(CpuPreparedFrameTest, PreservesPreparedCommandOrderAndPremultipliedPaint) {
+    PathRecorder r;r.antialias(false);r.source(1,.5,0,.5);r.moveTo({1,1});r.lineTo({8,1});r.stroke();
+    const auto stroke=prepareStroke(r.commands()[0]);ASSERT_FALSE(stroke.triangles.empty());
+    r.source(0,0,1,.25);r.rectangle({1,1},4,3);r.fill();
+    const auto fill=prepareFill(r.commands()[1]);ASSERT_FALSE(fill.triangles.empty());
+    PreparedFrameBuilder builder(16,16);builder.append(stroke);builder.append(fill);
+    const auto frame=std::move(builder).finish();ASSERT_EQ(2u,frame.draws.size());
+    EXPECT_EQ(Coverage::Union,frame.draws[0].coverage);EXPECT_EQ(Coverage::Union,frame.draws[1].coverage);
+    EXPECT_EQ(3*stroke.triangles.size(),frame.draws[0].count);
+    EXPECT_EQ(frame.draws[0].count,frame.draws[1].first);
+    EXPECT_EQ(3*fill.triangles.size(),frame.draws[1].count);
+    const auto& red=frame.vertices[0];EXPECT_FLOAT_EQ(.5f,red.r);EXPECT_FLOAT_EQ(.25f,red.g);
+    EXPECT_FLOAT_EQ(0,red.b);EXPECT_FLOAT_EQ(.5f,red.a);
+    const auto& blue=frame.vertices[frame.draws[1].first];EXPECT_FLOAT_EQ(0,blue.r);
+    EXPECT_FLOAT_EQ(.25f,blue.b);EXPECT_FLOAT_EQ(.25f,blue.a);
+    EXPECT_NO_THROW(validateFrame(frame));
+}
+
+TEST(CpuPreparedFrameTest, FailedPackingAndUnsupportedPaintLeaveEarlierCommandsIntact) {
+    PathRecorder r;r.antialias(false);r.moveTo({0,0});r.lineTo({4,0});r.stroke();
+    auto good=prepareStroke(r.commands()[0]);ASSERT_FALSE(good.triangles.empty());
+    PreparedFrameBuilder builder(20,20);builder.append(good);
+    auto bad=good;bad.triangles[0][0].x=16777217.;
+    EXPECT_EQ("precision-limit",diagnostic([&]{builder.append(bad);}));
+    bad=good;bad.positionBound=std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ("invalid-position-bound",diagnostic([&]{builder.append(bad);}));
+    bad=good;bad.state.rgba[0]=2;
+    EXPECT_EQ("invalid-color",diagnostic([&]{builder.append(bad);}));
+    bad=good;bad.state.antialias=true;
+    EXPECT_EQ("unsupported-frame-antialias",diagnostic([&]{builder.append(bad);}));
+    bad=good;bad.coverage=static_cast<StrokeCoverage>(99);
+    EXPECT_EQ("invalid-stroke-coverage",diagnostic([&]{builder.append(bad);}));
+    PreparedFill gradient;gradient.hasGradient=true;gradient.triangles=good.triangles;
+    EXPECT_EQ("unsupported-frame-gradient",diagnostic([&]{builder.append(gradient);}));
+    builder.append(good);const auto frame=std::move(builder).finish();
+    ASSERT_EQ(2u,frame.draws.size());EXPECT_EQ(6*good.triangles.size(),frame.vertices.size());
+    EXPECT_EQ(frame.draws[0].count,frame.draws[1].first);EXPECT_NO_THROW(validateFrame(frame));
+}
+
+TEST(CpuPreparedFrameTest, SharedPositionBudgetAndSuspendedFramesFailClosed) {
+    PreparedStroke stroke;stroke.triangles={{{Point{1,1},Point{2,1},Point{1,2}}}};
+    stroke.state.antialias=false;stroke.positionBound=.1;PreparedFrameBuilder exact(4,4);exact.append(stroke);
+    EXPECT_EQ(1u,std::move(exact).finish().draws.size());
+    stroke.positionBound=.25;PreparedFrameBuilder exhausted(4,4);
+    EXPECT_EQ("precision-limit",diagnostic([&]{exhausted.append(stroke);}));
+    stroke.triangles[0][0].x=1.00000001;
+    PreparedFrameBuilder bounded(4,4);
+    EXPECT_EQ("precision-limit",diagnostic([&]{bounded.append(stroke);}));
+    stroke.positionBound=0;EXPECT_NO_THROW(bounded.append(stroke));
+    PreparedFrameBuilder suspended(0,4);
+    EXPECT_EQ("suspended-frame",diagnostic([&]{suspended.append(stroke);}));
+    PreparedStroke empty;PreparedFill emptyGradient;emptyGradient.hasGradient=true;
+    EXPECT_NO_THROW(suspended.append(empty));
+    EXPECT_NO_THROW(suspended.append(emptyGradient));
+    EXPECT_TRUE(std::move(suspended).finish().draws.empty());
 }

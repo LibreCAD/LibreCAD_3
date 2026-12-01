@@ -10,6 +10,7 @@
 #include <rhi/qshaderdescription.h>
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <thread>
 #if defined(Q_OS_MACOS)
@@ -29,6 +30,11 @@ void require(bool condition, const char* message) {
 using viewer::render::Frame;
 using viewer::render::Vertex;
 using viewer::render::Snapshot;
+using viewer::render::Coverage;
+std::size_t unionCount(const Frame& frame) {
+    return std::count_if(frame.draws.begin(), frame.draws.end(),
+                         [](const auto& draw) { return draw.coverage == Coverage::Union; });
+}
 static_assert(sizeof(Vertex) == 6 * sizeof(float), "RHI vertex layout must be packed floats");
 detail::MetalIdentity selectedMetalIdentity(QRhi* device) {
     detail::MetalIdentity result;
@@ -125,11 +131,16 @@ public:
     struct Counts { unsigned draws = 0, indexed = 0; };
     Executor() : vertex(detail::resourceShader(":/librecad/rhi/triangles.vert.qsb", QShader::VertexStage)),
                  fragment(detail::resourceShader(":/librecad/rhi/triangles.frag.qsb", QShader::FragmentStage)) {}
-    void releaseTarget() { pipeline.reset(); pass = nullptr; }
+    void releaseTarget() { clearStencil.reset(); unionPipeline.reset(); pipeline.reset(); pass = nullptr; }
     void prepare(QRhi* rhi, QRhiRenderTarget* target, const Frame& f) {
         require(!device || device == rhi, "Executor cannot cross device owners");
         device = rhi;
-        const int required = std::max(int(sizeof(Vertex)), int(f.vertices.size() * sizeof(Vertex)));
+        const auto unions = unionCount(f);
+        const std::size_t extra = unions > 255 ? 3 : 0;
+        require(f.vertices.size() <= std::size_t(std::numeric_limits<int>::max()) / sizeof(Vertex) - extra &&
+                f.indices.size() <= std::size_t(std::numeric_limits<int>::max()) / sizeof(std::uint32_t),
+                "RHI buffer size exceeds supported range");
+        const int required = std::max(int(sizeof(Vertex)), int((f.vertices.size() + extra) * sizeof(Vertex)));
         if (!vertices || vertices->size() < quint32(required)) {
             vertices.reset(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer, required));
             require(vertices && vertices->create(), "RHI vertex allocation failed");
@@ -147,27 +158,45 @@ public:
                 QRhiShaderResourceBinding::VertexStage, uniforms.get())});
             require(bindings->create(), "RHI bindings creation failed");
         }
-        if (!pipeline || pass != target->renderPassDescriptor()) {
-            pipeline.reset(rhi->newGraphicsPipeline());
-            pipeline->setShaderStages({{QRhiShaderStage::Vertex, vertex}, {QRhiShaderStage::Fragment, fragment}});
+        if (pass != target->renderPassDescriptor()) releaseTarget();
+        enum class PipelineKind { Triangles, Union, ClearStencil };
+        auto createPipeline = [&](PipelineKind kind) {
+            std::unique_ptr<QRhiGraphicsPipeline> result(rhi->newGraphicsPipeline());
+            require(bool(result), "RHI pipeline allocation failed");
+            result->setShaderStages({{QRhiShaderStage::Vertex, vertex}, {QRhiShaderStage::Fragment, fragment}});
             QRhiVertexInputLayout layout;
             layout.setBindings({{sizeof(Vertex)}});
             layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0},
                                   {0, 1, QRhiVertexInputAttribute::Float4, 2 * sizeof(float)}});
-            pipeline->setVertexInputLayout(layout);
-            pipeline->setCullMode(QRhiGraphicsPipeline::None);
-            pipeline->setDepthTest(false); pipeline->setDepthWrite(false);
+            result->setVertexInputLayout(layout);
+            result->setCullMode(QRhiGraphicsPipeline::None);
+            result->setDepthTest(false); result->setDepthWrite(false);
             QRhiGraphicsPipeline::TargetBlend blend;
             blend.enable = true;
             blend.srcColor = blend.srcAlpha = QRhiGraphicsPipeline::One;
             blend.dstColor = blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-            pipeline->setTargetBlends({blend});
-            pipeline->setShaderResourceBindings(bindings.get());
-            pass = target->renderPassDescriptor();
-            pipeline->setRenderPassDescriptor(pass);
-            pipeline->setSampleCount(1);
-            require(pipeline->create(), "RHI pipeline creation failed");
-        }
+            if (kind == PipelineKind::ClearStencil) blend.colorWrite = QRhiGraphicsPipeline::ColorMask{};
+            result->setTargetBlends({blend});
+            if (kind != PipelineKind::Triangles) {
+                result->setFlags(QRhiGraphicsPipeline::UsesStencilRef);
+                result->setStencilTest(true);
+                QRhiGraphicsPipeline::StencilOpState operation;
+                operation.compareOp = kind == PipelineKind::ClearStencil
+                    ? QRhiGraphicsPipeline::Always : QRhiGraphicsPipeline::NotEqual;
+                operation.passOp = QRhiGraphicsPipeline::Replace;
+                result->setStencilFront(operation); result->setStencilBack(operation);
+                result->setStencilReadMask(0xff); result->setStencilWriteMask(0xff);
+            }
+            result->setShaderResourceBindings(bindings.get());
+            result->setRenderPassDescriptor(target->renderPassDescriptor());
+            result->setSampleCount(1);
+            require(result->create(), "RHI pipeline creation failed");
+            return result;
+        };
+        if (!pipeline) pipeline = createPipeline(PipelineKind::Triangles);
+        if (unions && !unionPipeline) unionPipeline = createPipeline(PipelineKind::Union);
+        if (extra && !clearStencil) clearStencil = createPipeline(PipelineKind::ClearStencil);
+        pass = target->renderPassDescriptor();
     }
     Counts render(QRhiCommandBuffer* cb, QRhiRenderTarget* target, const Frame& f) {
         Counts counts;
@@ -177,6 +206,13 @@ public:
         updates->updateDynamicBuffer(uniforms.get(), 0, 64, matrix.constData());
         if (!f.vertices.empty())
             updates->updateDynamicBuffer(vertices.get(), 0, int(f.vertices.size() * sizeof(Vertex)), f.vertices.data());
+        if (unionCount(f) > 255) {
+            // The viewport lies strictly inside this triangle at every pixel centre.
+            // Reset stencil without touching color before recycling domain IDs.
+            const Vertex clear[] = {{0, 0, 0, 0, 0, 0}, {2.f * f.width, 0, 0, 0, 0, 0},
+                                    {0, 2.f * f.height, 0, 0, 0, 0}};
+            updates->updateDynamicBuffer(vertices.get(), int(f.vertices.size() * sizeof(Vertex)), sizeof(clear), clear);
+        }
         if (!f.indices.empty())
             updates->updateDynamicBuffer(indices.get(), 0, int(f.indices.size() * sizeof(std::uint32_t)), f.indices.data());
         cb->beginPass(target, QColor::fromRgbF(f.clear[0], f.clear[1], f.clear[2], f.clear[3]), {1, 0}, updates);
@@ -186,13 +222,29 @@ public:
             const QRhiCommandBuffer::VertexInput input(vertices.get(), 0);
             cb->setVertexInput(0, 1, &input, f.indices.empty() ? nullptr : indices.get(), 0,
                                QRhiCommandBuffer::IndexUInt32);
-            if (f.indices.empty()) {
-                cb->draw(quint32(f.vertices.size()));
+            if (f.draws.empty()) {
+                if (f.indices.empty()) cb->draw(quint32(f.vertices.size()));
+                else { cb->drawIndexed(quint32(f.indices.size())); ++counts.indexed; }
+                ++counts.draws;
             } else {
-                cb->drawIndexed(quint32(f.indices.size()));
-                ++counts.indexed;
+                unsigned reference = 0;
+                for (const auto& draw : f.draws) {
+                    if (draw.coverage == Coverage::Union) {
+                        if (reference == 255) {
+                            cb->setGraphicsPipeline(clearStencil.get()); cb->setShaderResources(bindings.get());
+                            cb->setStencilRef(0); cb->draw(3, 1, quint32(f.vertices.size()));
+                            reference = 0;
+                        }
+                        cb->setGraphicsPipeline(unionPipeline.get()); cb->setShaderResources(bindings.get());
+                        cb->setStencilRef(++reference);
+                    } else {
+                        cb->setGraphicsPipeline(pipeline.get()); cb->setShaderResources(bindings.get());
+                    }
+                    if (draw.indexed) { cb->drawIndexed(quint32(draw.count), 1, quint32(draw.first)); ++counts.indexed; }
+                    else cb->draw(quint32(draw.count), 1, quint32(draw.first));
+                    ++counts.draws;
+                }
             }
-            ++counts.draws;
         }
         cb->endPass();
         return counts;
@@ -206,7 +258,7 @@ private:
     QRhiRenderPassDescriptor* pass = nullptr;
     std::unique_ptr<QRhiBuffer> vertices, indices, uniforms;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
-    std::unique_ptr<QRhiGraphicsPipeline> pipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline, unionPipeline, clearStencil;
 };
 class OwnedFrame {
 public:
@@ -233,13 +285,14 @@ struct OffscreenRenderer::Impl {
     std::unique_ptr<QRhi> device;
     Executor executor;
     std::unique_ptr<QRhiTexture> texture;
+    std::unique_ptr<QRhiRenderBuffer> stencil;
     std::unique_ptr<QRhiRenderPassDescriptor> pass;
     std::unique_ptr<QRhiTextureRenderTarget> target;
     const std::thread::id owner = std::this_thread::get_id();
     DeviceInfo info;
     void releaseTarget() {
         // Pipelines must be released before their target/pass descriptors.
-        executor.releaseTarget(); target.reset(); pass.reset(); texture.reset();
+        executor.releaseTarget(); target.reset(); pass.reset(); stencil.reset(); texture.reset();
     }
     ~Impl() { releaseTarget(); }
     explicit Impl(Api api, int policyLimit) {
@@ -303,13 +356,22 @@ struct OffscreenRenderer::Impl {
             f.width > info.textureLimit || f.height > info.textureLimit)
             throw TextureSizeLimitError(info.textureLimit, info.textureSizeMin);
         try {
-            if (!texture || texture->pixelSize() != QSize(f.width, f.height)) {
+            const bool needsStencil = unionCount(f) != 0;
+            if (!texture || texture->pixelSize() != QSize(f.width, f.height) || (needsStencil && !stencil)) {
                 releaseTarget();
                 texture.reset(device->newTexture(QRhiTexture::RGBA8, {f.width, f.height}, 1,
                     QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
-                require(texture->create(), "RHI target texture allocation failed");
-                target.reset(device->newTextureRenderTarget({texture.get()}));
+                require(texture && texture->create(), "RHI target texture allocation failed");
+                if (needsStencil) {
+                    stencil.reset(device->newRenderBuffer(QRhiRenderBuffer::DepthStencil, {f.width, f.height}, 1));
+                    require(stencil && stencil->create(), "RHI stencil allocation failed");
+                }
+                QRhiTextureRenderTargetDescription description{QRhiColorAttachment(texture.get())};
+                if (stencil) description.setDepthStencilBuffer(stencil.get());
+                target.reset(device->newTextureRenderTarget(description));
+                require(bool(target), "RHI target allocation failed");
                 pass.reset(target->newCompatibleRenderPassDescriptor());
+                require(bool(pass), "RHI render pass allocation failed");
                 target->setRenderPassDescriptor(pass.get());
                 require(target->create(), "RHI render target creation failed");
             }

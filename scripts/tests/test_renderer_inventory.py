@@ -1166,6 +1166,40 @@ class VulkanValidationTests(unittest.TestCase):
             self.assertEqual(inventory.sha256((self.directory / name).read_bytes()), digest)
         self.assertEqual(inventory.sha256(runner.VALIDATION_SETTINGS.encode()), record['settings_sha256'])
 
+    def test_older_layer_reports_owned_settings_unsuffixed_sync_and_library_basename(self):
+        stdout = self.stdout.replace('    Current Enables:',
+            '    Settings File: Found at {} specified by environment variable (VK_LAYER_SETTINGS_PATH).\n'
+            '    Current Enables:'.format(self.directory / 'vk_layer_settings.txt'))
+        stdout = stdout.replace('SYNCHRONIZATION_VALIDATION_EXT.', 'SYNCHRONIZATION_VALIDATION.')
+        stderr = self.stderr.replace('({})'.format(self.library), '({})'.format(self.library.name))
+        self.logs(stdout, stderr)
+        record = runner.validate_vulkan_validation(self.profile, self.directory)
+        self.assertEqual((1, 1, 0), (record['instances'], record['devices'], record['errors']))
+        # A bare loader label cannot replace the independently loaded library.
+        self.logs(stdout, stderr.replace('calling init: {}'.format(self.library),
+                                         'calling init: /foreign/' + self.library.name))
+        with self.assertRaises((ValueError, OSError)):
+            runner.validate_vulkan_validation(self.profile, self.directory)
+
+    def test_sync_feature_must_be_an_exact_enabled_token(self):
+        token = 'VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT'
+        for replacement in ('PREFIX_' + token, token + '_EXTRA', token + '2',
+                            'VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXTENSIONS'):
+            self.logs(self.stdout.replace(token, replacement), self.stderr)
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(ValueError, 'Missing/foreign'):
+                runner.validate_vulkan_validation(self.profile, self.directory)
+        self.logs(self.stdout.replace(token, 'VK_VALIDATION_FEATURE_ENABLE_DEBUG_PRINTF_EXT, ' + token), self.stderr)
+        self.assertEqual(0, runner.validate_vulkan_validation(self.profile, self.directory)['errors'])
+
+    def test_reported_settings_file_must_be_the_owned_file(self):
+        foreign = self.directory / 'foreign-settings.txt'; foreign.write_text(runner.VALIDATION_SETTINGS)
+        stdout = self.stdout.replace('    Current Enables:',
+            '    Settings File: Found at {} specified by environment variable (VK_LAYER_SETTINGS_PATH).\n'
+            '    Current Enables:'.format(foreign))
+        self.logs(stdout, self.stderr)
+        with self.assertRaisesRegex(ValueError, 'Missing/foreign'):
+            runner.validate_vulkan_validation(self.profile, self.directory)
+
     def test_layer_discovery_alone_missing_device_or_disabled_checks_never_pass(self):
         for stdout, stderr in (('', self.stderr), (self.stdout, ''),
                 (self.stdout, self.stderr.replace('calling init:', 'trying file=')),
@@ -1184,8 +1218,17 @@ class VulkanValidationTests(unittest.TestCase):
             with self.subTest(stderr=stderr), self.assertRaises((ValueError, OSError)):
                 runner.validate_vulkan_validation(self.profile, self.directory)
 
+    def test_extra_foreign_layers_and_unparsed_active_states_are_rejected(self):
+        for stdout, stderr in ((self.stdout, self.stderr + '\nInsert instance layer "VK_LAYER_OTHER" (other.so)'),
+                (self.stdout, self.stderr + '\nInserted device layer "VK_LAYER_OTHER" (other.so)'),
+                (self.stdout + '\nKhronos Validation Layer Active:\n    Current Enables: malformed\n', self.stderr)):
+            self.logs(stdout, stderr)
+            with self.subTest(stdout=stdout, stderr=stderr), self.assertRaisesRegex(ValueError, 'Missing/foreign'):
+                runner.validate_vulkan_validation(self.profile, self.directory)
+
     def test_vuid_sync_and_unassigned_errors_in_either_stream_fail(self):
-        for error in ('Validation Error: [ UNASSIGNED-test ]', 'VUID-vkDestroySurfaceKHR-surface-01266',
+        for error in ('Validation Error: [ UNASSIGNED-test ]', 'Validation Warning: [ UNASSIGNED-test ]',
+                      'VUID-vkDestroySurfaceKHR-surface-01266',
                       'SYNC-HAZARD-READ-AFTER-WRITE', '[Vulkan Loader] ERROR | failed'):
             for stream in ('stdout', 'stderr'):
                 self.logs(self.stdout + (error if stream == 'stdout' else ''),

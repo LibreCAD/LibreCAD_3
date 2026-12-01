@@ -82,18 +82,37 @@ def validate_vulkan_validation(profile, directory):
         raise ValueError('Vulkan validation settings changed')
     logs = {name: (directory / name).read_bytes() for name in ('stdout.log', 'stderr.log')}
     text = '\n'.join(raw.decode(errors='replace') for raw in logs.values())
-    errors = re.findall(r'[^\n]*(?:VUID-|SYNC-|Validation Error|ERROR\s*\|)[^\n]*', text, re.IGNORECASE)
+    errors = re.findall(r'[^\n]*(?:VUID-|SYNC-|Validation Error|Validation Warning|ERROR\s*\|)[^\n]*', text, re.IGNORECASE)
     if errors:
         raise ValueError('Vulkan validation error: ' + errors[0][:1000])
     loaded = {str(Path(path.strip()).resolve(strict=True)) for path in
               re.findall(r'calling init:\s+([^\n]*libVkLayer_khronos_validation\.so)', text)}
     instances = re.findall(r'Insert instance layer "VK_LAYER_KHRONOS_validation" \(([^\n]+)\)', text)
     devices = re.findall(r'Inserted device layer "VK_LAYER_KHRONOS_validation" \(([^\n]+)\)', text)
-    states = re.findall(r'Khronos Validation Layer Active:\s+Current Enables: ([^\n]*)\s+Current Disables: ([^\n]*)', text)
-    if (loaded != {profile['library']} or not instances or not devices or len(states) != len(instances) or
-            any(str(Path(path).resolve(strict=True)) != profile['library'] for path in instances + devices) or
-            any('VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT' not in enables or disables.strip() != 'None.'
-                for enables, disables in states)):
+    layers = re.findall(r'(?:Insert instance|Inserted device) layer "([^"\r\n]+)" \([^\r\n]+\)', text)
+    # Older validation layers print a settings-file line and omit the _EXT
+    # suffix; both spellings describe the same synchronization feature.
+    states = re.findall(r'Khronos Validation Layer Active:[ \t]*\r?\n'
+                        r'(?:[ \t]*Settings File: Found at ([^\r\n]+) specified by environment variable '
+                        r'\(VK_LAYER_SETTINGS_PATH\)\.\r?\n)?'
+                        r'[ \t]*Current Enables: ([^\r\n]*)\r?\n[ \t]*Current Disables: ([^\r\n]*)', text)
+    def active_sync(enables):
+        enables = enables.strip()
+        if not re.fullmatch(r'[A-Z][A-Z0-9_]*(?:[ \t]*,[ \t]*[A-Z][A-Z0-9_]*)*\.', enables):
+            return False
+        tokens = {token.strip() for token in enables[:-1].split(',')}
+        return bool(tokens & {'VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION',
+                              'VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT'})
+    def selected_layer(path):
+        # Some loaders report only the basename, while LD_DEBUG above binds
+        # the actual initialized library to one exact configured absolute path.
+        return path == Path(profile['library']).name or str(Path(path).resolve(strict=True)) == profile['library']
+    if (loaded != {profile['library']} or not instances or not devices or
+            len(states) != len(instances) or len(states) != text.count('Khronos Validation Layer Active:') or
+            any(name != 'VK_LAYER_KHRONOS_validation' for name in layers) or
+            any(not selected_layer(path) for path in instances + devices) or
+            any((path and str(Path(path).resolve(strict=True)) != str(settings.resolve(strict=True))) or
+                not active_sync(enables) or disables.strip() != 'None.' for path, enables, disables in states)):
         raise ValueError('Missing/foreign Vulkan validation layer, active synchronization checks or unfiltered core checks')
     return {**profile, 'profile': 'linux-core-sync-v1', 'settings_sha256': sha256(settings.read_bytes()),
             'log_sha256': {name: sha256(raw) for name, raw in logs.items()},
@@ -186,6 +205,26 @@ def native_platform():
             raise ValueError('R1 native tuple rejects translated/unknown Mac execution')
     return '{}-{}'.format(native,arch)
 
+
+# Source/offscreen regression IDs, not R2 requirements or acceptance. Virtual
+# Metal is permitted here only through the existing R1 source configuration.
+RHI_SOURCE_SMOKE_IDS = frozenset({
+    'RenderBuildTest.UnionCoverageBlendsOnceAndPreservesDrawOrder',
+    'RenderBuildTest.RecordedStrokePreparationRendersEachCommandOnceInOrder',
+    'RenderBuildTest.RecordedFillAndStrokePreserveHoleAndOrder',
+    'RenderBuildTest.OrderedCoverageAllowsMixedIndexedAndNonIndexedRanges',
+    'RenderBuildTest.UnionCoverageRecyclesStencilWithoutErasingColor',
+    'RenderBuildTest.CoverageTargetRecreationAndLegacyRecovery',
+})
+RHI_REQUIRED_INPUTS = frozenset({
+    'lcrenderer/rhi/renderer.cpp', 'lcrenderer/rhi/device_p.h',
+    'lcrenderer/rhi/tests/buildtest.cpp', 'lcrenderer/rhi/tests/provenance.h',
+    'lcviewernoqt/painters/renderframe.cpp', 'lcviewernoqt/painters/renderframe.h',
+    'lcviewernoqt/painters/pathfill.cpp', 'lcviewernoqt/painters/pathframe.cpp', 'lcviewernoqt/painters/pathframe.h', 'lcviewernoqt/painters/pathgeometry.cpp',
+    'lcviewernoqt/painters/pathgeometry.h', 'lcviewernoqt/painters/pathnumeric_p.h',
+    'lcviewernoqt/painters/pathrecorder.cpp', 'lcviewernoqt/painters/pathrecorder.h',
+    'lcviewernoqt/painters/pathstroke.cpp',
+})
 
 def rhi_selection(args):
     selection = inventory.select_case_requirements(inventory.validate_case_manifest(), 'R1', args.configuration)
@@ -606,7 +645,7 @@ def source_private_pch_graph(targets,tests=True):
     return private
 
 
-CPU_PUBLIC_HEADERS=('painters/lcpainter.h','painters/createpainter.h','painters/renderframe.h','painters/pathrecorder.h','painters/pathgeometry.h','documentcanvas.h','lcdrawoptions.h')
+CPU_PUBLIC_HEADERS=('painters/lcpainter.h','painters/createpainter.h','painters/renderframe.h','painters/pathrecorder.h','painters/pathgeometry.h','painters/pathframe.h','documentcanvas.h','lcdrawoptions.h')
 CPU_HEADER_TEMPLATE='unittest/lcviewernoqt/cpu_headercheck.cpp.in'
 
 
@@ -1346,6 +1385,8 @@ def rhi_results(args, directory, selection):
     required = {r['test']:r for r in selection['requirements']}
     if not required.keys() <= tests.keys():
         raise ValueError('Required manifest GTest is missing')
+    if not RHI_SOURCE_SMOKE_IDS <= tests.keys():
+        raise ValueError('Required RHI source-smoke GTest is missing')
     config = selection['configuration']
     prefix = args.provider_prefix.resolve(strict=True)
     shader_dir = args.build_dir.resolve(strict=True) / 'lcrenderer/rhi/.qsb'
@@ -1355,9 +1396,9 @@ def rhi_results(args, directory, selection):
     for name, props in tests.items():
         if 'rhi_case' in props and (name not in required or props['rhi_case'] != required[name]['id']):
             raise ValueError('Foreign/misbound RHI case observation')
-        if name not in required:
+        if name not in required and name not in RHI_SOURCE_SMOKE_IDS:
             continue
-        row = required[name]
+        row = required.get(name)
         build = inventory._json_bytes(props.get('rhi_build', '').encode())
         fields = {'schema_version','evidence_kind','rhi_inputs','rhi_inputs_sha256','compiler','revision','git_dirty','qt','qsb',
                   'qsb_sha256','private_headers','options'}
@@ -1375,8 +1416,7 @@ def rhi_results(args, directory, selection):
         entries = re.findall(r'^([0-9a-f]{64})  ([a-zA-Z0-9_./-]+)\n', inputs, re.M)
         paths = [p for _,p in entries]
         if (''.join(h+'  '+p+'\n' for h,p in entries) != inputs or paths != sorted(set(paths)) or
-                not {'lcrenderer/rhi/renderer.cpp','lcrenderer/rhi/device_p.h','lcrenderer/rhi/tests/buildtest.cpp',
-                     'lcrenderer/rhi/tests/provenance.h','lcviewernoqt/painters/renderframe.cpp'} <= set(paths) or
+                not RHI_REQUIRED_INPUTS <= set(paths) or
                 sha256(inputs.encode()) != build['rhi_inputs_sha256']):
             raise ValueError('Malformed/incomplete RHI input manifest')
         for digest, path in entries:
@@ -1406,8 +1446,9 @@ def rhi_results(args, directory, selection):
         expected_arch = 'arm64' if config['platform'].endswith('ARM64') else 'x86_64'
         expected = {'rhi_api':config['backend'],'rhi_device_class':config['device'], 'rhi_qpa':config['qpa'],
                     'rhi_qt':build['qt'],'rhi_shader_sha256':shader_hash,
-                    'rhi_fixture_sha256':selection['fixtures'][row['fixture']]['sha256'],
-                    'rhi_arch':expected_arch,'rhi_build_arch':expected_arch,'rhi_case':row['id']}
+                    'rhi_fixture_sha256':selection['fixtures'][row['fixture'] if row else 'contracts']['sha256'],
+                    'rhi_arch':expected_arch,'rhi_build_arch':expected_arch}
+        if row: expected['rhi_case'] = row['id']
         if any(props.get(k) != v for k,v in expected.items()) or not props.get('rhi_device','').strip():
             raise ValueError('RHI API/device/QPA/architecture/input identity mismatch')
         if props.get('rhi_metal_registry_class') in ('AppleParavirtAccelerator','AppleParavirtGPU') and config['device'] != 'virtual':
@@ -1421,6 +1462,9 @@ def rhi_results(args, directory, selection):
                     not re.fullmatch(r'[1-9][0-9]{0,19}', registry) or int(registry) > 2**64-1):
                 raise ValueError('Missing/mismatched selected native virtual Metal attestation')
             attestations.append((props['rhi_qrhi_device_type'], registry, props['rhi_metal_registry_class'], props['rhi_device']))
+        builds.append(build); modules.append(loaded)
+        if row is None:
+            continue # Native source regression; it must not claim an R2 case.
         actual = inventory._json_bytes(props.get('rhi_observations', '').encode())
         assertions = corpus[row['dataset']][row['variant']]['assertions']
         if set(actual) != {a['observed'] for a in assertions}:
@@ -1435,13 +1479,13 @@ def rhi_results(args, directory, selection):
         if row['variant'] == 'limit' and (props.get('rhi_texture_limit') != '4' or int(props.get('rhi_texture_size_max','0')) <= 4):
             raise ValueError('RHI limit case must observe injected policy, not physical exhaustion')
         observations[row['id']] = actual
-        builds.append(build); modules.append(loaded)
     if any(b != builds[0] for b in builds) or any(m != modules[0] for m in modules):
         raise ValueError('Inconsistent provider/build across required cases')
     if attestations and any(a != attestations[0] for a in attestations):
         raise ValueError('Inconsistent selected native virtual Metal device across required cases')
     return dict(configuration_id=selection['configuration_id'], configuration=config,
                 manifest_sha256=selection['manifest_sha256'], required_ids=sorted(observations),
+                source_smoke_ids=sorted(RHI_SOURCE_SMOKE_IDS),
                 discovered_ids=discovered, executed_ids=sorted(tests), observations=observations,
                 build=builds[0], loaded_qt_sha256=modules[0], shader_sha256=shader_hash,
                 observed_devices={row['id']:tests[row['test']]['rhi_device'] for row in selection['requirements']},
@@ -1497,7 +1541,7 @@ def run_rhi(args):
                 raise ValueError('RHI tests exited {}; logs in {}'.format(result.returncode,directory))
             if command == commands[0]:
                 discovered = gtest_discovery(result.stdout)
-                if not {r['test'] for r in selection['requirements']} <= set(discovered):
+                if not ({r['test'] for r in selection['requirements']} | RHI_SOURCE_SMOKE_IDS) <= set(discovered):
                     raise ValueError('Required manifest test compiled out')
     result = rhi_results(args,directory,selection)
     if (sha256(app.read_bytes()) != binary_hash or helper_digests() != helpers or

@@ -42,8 +42,7 @@ class RhiRunnerTests(unittest.TestCase):
         headers={}
         for n in ('qrhi.h','qrhi_platform.h','qshaderdescription.h','qshaderdescription_p.h'):
             p=self.prefix/n;p.write_bytes(b'synthetic-private-header');headers[str(p)]=inventory.sha256(p.read_bytes())
-        paths=['lcrenderer/rhi/renderer.cpp','lcrenderer/rhi/device_p.h','lcrenderer/rhi/tests/buildtest.cpp',
-               'lcrenderer/rhi/tests/provenance.h','lcviewernoqt/painters/renderframe.cpp']
+        paths=runner.RHI_REQUIRED_INPUTS
         inputs=''.join(inventory.sha256((inventory.REPO_ROOT/p).read_bytes())+'  '+p+'\n' for p in sorted(paths))
         self.metadata=dict(schema_version=1,evidence_kind='rhi-test-build-inputs',rhi_inputs=inputs,
             rhi_inputs_sha256=inventory.sha256(inputs.encode()),compiler='synthetic-compiler',qt='6.12.0',
@@ -64,6 +63,9 @@ class RhiRunnerTests(unittest.TestCase):
                 rhi_fixture_sha256=self.selection['fixtures']['contracts']['sha256'],
                 rhi_shader_sha256=inventory.sha256(b'vertfrag'),rhi_indexed_draw_count='1',
                 rhi_texture_limit='4',rhi_texture_size_max='16384',rhi_observations=json.dumps(observed))
+        common=dict(self.props['RenderBuildTest.RhiOrdinary'])
+        common.pop('rhi_case');common.pop('rhi_observations')
+        for name in runner.RHI_SOURCE_SMOKE_IDS:self.props[name]=dict(common)
         self.props['RenderShaderTest.SyntheticRegression']={}
         self.write_results()
 
@@ -90,7 +92,7 @@ class RhiRunnerTests(unittest.TestCase):
         self.selection=inventory.select_case_requirements(self.inventory,'R1',
             'r1-source-virtual-metal/MAC-X64/rhi-offscreen/offscreen/cocoa/virtual')
         for props in self.props.values():
-            if 'rhi_case' in props:
+            if 'rhi_build' in props:
                 props.update(rhi_device_class='virtual',rhi_arch='x86_64',rhi_build_arch='x86_64',
                     rhi_device='Apple Paravirtual device',rhi_qrhi_device_type='0',
                     rhi_metal_registry_id='4294968054',rhi_metal_registry_class='AppleParavirtAccelerator')
@@ -121,7 +123,7 @@ class RhiRunnerTests(unittest.TestCase):
         self.selection=inventory.select_case_requirements(self.inventory,'R1',
             'r1-source-virtual-metal-arm64/MAC-ARM64/rhi-offscreen/offscreen/cocoa/virtual')
         for props in self.props.values():
-            if 'rhi_case' in props:
+            if 'rhi_build' in props:
                 props.update(rhi_arch='arm64',rhi_build_arch='arm64',rhi_qrhi_device_type='1',
                     rhi_metal_registry_id='4294967706',rhi_metal_registry_class='AppleParavirtGPU')
         self.write_results()
@@ -130,7 +132,7 @@ class RhiRunnerTests(unittest.TestCase):
         self.arm_virtual_fixture()
         self.assertEqual(3,len(self.result()['native_device_attestations']))
         for props in self.props.values():
-            if 'rhi_case' in props:props['rhi_metal_registry_id']=str(2**64-1)
+            if 'rhi_build' in props:props['rhi_metal_registry_id']=str(2**64-1)
         self.write_results();self.assertEqual(3,len(self.result()['native_device_attestations']))
         original=copy.deepcopy(self.props)
         for field,value in (('rhi_device_class','hardware'),('rhi_api','vulkan'),
@@ -147,7 +149,7 @@ class RhiRunnerTests(unittest.TestCase):
             with self.subTest(field=field,value=value),self.assertRaises(ValueError):self.result()
         self.props=copy.deepcopy(original);self.selection['configuration']['platform']='MAC-X64'
         for props in self.props.values():
-            if 'rhi_case' in props:props.update(rhi_arch='x86_64',rhi_build_arch='x86_64')
+            if 'rhi_build' in props:props.update(rhi_arch='x86_64',rhi_build_arch='x86_64')
         self.write_results()
         with self.assertRaisesRegex(ValueError,'selected native virtual Metal attestation'):self.result()
 
@@ -161,7 +163,7 @@ class RhiRunnerTests(unittest.TestCase):
         for name in ('AppleParavirtAccelerator','AppleParavirtGPU'):
             with self.subTest(registry_class=name):
                 for props in self.props.values():
-                    if 'rhi_case' in props:
+                    if 'rhi_build' in props:
                         props.update(rhi_qrhi_device_type='1',rhi_metal_registry_id='4294967706',rhi_metal_registry_class=name)
                 self.write_results()
                 with self.assertRaisesRegex(ValueError,'Native virtual Metal cannot qualify'):self.result()
@@ -172,13 +174,31 @@ class RhiRunnerTests(unittest.TestCase):
     def test_complete_synthetic_binding_keeps_regressions_and_diagnostics(self):
         result=self.result()
         self.assertEqual(3,len(result['required_ids']))
-        self.assertEqual(4,len(result['executed_ids']))
+        self.assertEqual(4+len(runner.RHI_SOURCE_SMOKE_IDS),len(result['executed_ids']))
+        self.assertEqual(sorted(runner.RHI_SOURCE_SMOKE_IDS),result['source_smoke_ids'])
         self.assertEqual({'synthetic device'},set(result['observed_devices'].values()))
         self.assertEqual('texture-size-limit',result['observations']['rhi-build-options.limit']['diagnostic'])
 
     def test_missing_required_case_even_when_discovery_and_xml_agree(self):
         del self.props['RenderBuildTest.RhiEmpty'];self.write_results()
         with self.assertRaisesRegex(ValueError,'Required manifest'):self.result()
+
+    def test_missing_source_smoke_even_when_discovery_and_xml_agree(self):
+        for name in sorted(runner.RHI_SOURCE_SMOKE_IDS):
+            with self.subTest(name=name):
+                props=self.props.pop(name);self.write_results()
+                with self.assertRaisesRegex(ValueError,'source-smoke'):self.result()
+                self.props[name]=props
+
+    def test_source_smoke_native_identity_is_required_and_cannot_claim_r2_case(self):
+        name=sorted(runner.RHI_SOURCE_SMOKE_IDS)[0];original=dict(self.props[name])
+        for field,value in (('rhi_api','vulkan'),('rhi_device_class','virtual'),
+                            ('rhi_arch','x86_64'),('rhi_qt_modules','{}'),('rhi_build','{}'),
+                            ('rhi_case','r2-coverage.ordinary')):
+            with self.subTest(field=field):
+                self.props[name]=dict(original,**{field:value});self.write_results()
+                with self.assertRaises(ValueError):self.result()
+        self.props[name]=original
 
     def test_discovery_rejects_empty_disabled_duplicate_wildcard_and_noise(self):
         for data in (b'',b'S.\n  DISABLED_A\n',b'S.\n  A\n  A\n',b'S.\n  *\n',b'noise\n',b'S.\n  A\xff\n'):
@@ -253,6 +273,20 @@ class RhiRunnerTests(unittest.TestCase):
         self.write_results()
         with self.assertRaisesRegex(ValueError,'source differs'):self.result()
 
+    def test_each_cpu_preparation_source_is_required_and_hash_bound(self):
+        for path in sorted(p for p in runner.RHI_REQUIRED_INPUTS if 'painters/path' in p):
+            with self.subTest(path=path):
+                for mode in ('missing','changed'):
+                    data=dict(self.metadata)
+                    lines=data['rhi_inputs'].splitlines(keepends=True)
+                    if mode=='missing':lines=[line for line in lines if not line.endswith('  '+path+'\n')]
+                    else:lines=[('0'*64+line[64:]) if line.endswith('  '+path+'\n') else line for line in lines]
+                    data['rhi_inputs']=''.join(lines);data['rhi_inputs_sha256']=inventory.sha256(data['rhi_inputs'].encode())
+                    for props in self.props.values():
+                        if 'rhi_build' in props:props['rhi_build']=json.dumps(data)
+                    self.write_results()
+                    with self.assertRaises(ValueError):self.result()
+
     def test_missing_foreign_and_changed_actual_provider_images(self):
         original=self.props['RenderBuildTest.RhiOrdinary']['rhi_qt_modules']
         for data in ({},dict(self.qt,**{str(self.root/'outside-Qt6Gui.so'):'0'*64}),
@@ -320,15 +354,18 @@ class RhiRunnerTests(unittest.TestCase):
             if failure:
                 with self.assertRaises((ValueError,OSError)):runner.run_rhi(args)
                 self.assertEqual([],list(args.report_dir.rglob('checks.json')))
+                if failure=='compiled-out':self.assertEqual(1,len(calls))
             else:
                 directory=runner.run_rhi(args)
                 evidence=json.loads((directory/'checks.json').read_text())
                 self.assertIs(False,evidence['phase_or_platform_accepted'])
                 self.assertEqual('r1-rhi-contract-runner',evidence['evidence_kind'])
-                self.assertEqual(4,len(evidence['rhi']['executed_ids']))
+                self.assertEqual(4+len(runner.RHI_SOURCE_SMOKE_IDS),len(evidence['rhi']['executed_ids']))
                 self.assertEqual(2,len(calls))
 
     def test_driver_executes_discovery_and_all_ids_despite_environment_filter(self):self.simulate()
+    def test_driver_rejects_compiled_out_source_smoke_before_running_tests(self):
+        del self.props[sorted(runner.RHI_SOURCE_SMOKE_IDS)[0]];self.write_results();self.simulate('compiled-out')
     def test_driver_nonzero_exit_retains_failure_without_success(self):self.simulate('exit')
     def test_driver_timeout_retains_failure_without_success(self):self.simulate('timeout')
     def test_driver_missing_xml_cannot_pass(self):self.simulate('xml')

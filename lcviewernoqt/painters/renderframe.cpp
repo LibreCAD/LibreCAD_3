@@ -7,8 +7,9 @@ void validateFrame(const Frame& f) {
     if (f.width < 0 || f.height < 0 || f.width > MaxFrameDimension || f.height > MaxFrameDimension ||
         std::uint64_t(f.width) * std::uint64_t(f.height) > MaxFramePixels ||
         f.vertices.size() > MaxFrameElements || f.indices.size() > MaxFrameElements ||
-        (f.indices.empty() ? f.vertices.size() % 3 != 0 : f.indices.size() % 3 != 0) ||
-        ((f.width == 0 || f.height == 0) && (!f.vertices.empty() || !f.indices.empty())))
+        f.draws.size() > MaxFrameElements ||
+        (f.draws.empty() && (f.indices.empty() ? f.vertices.size() % 3 != 0 : f.indices.size() % 3 != 0)) ||
+        ((f.width == 0 || f.height == 0) && (!f.vertices.empty() || !f.indices.empty() || !f.draws.empty())))
         throw std::invalid_argument("Invalid frame dimensions or triangle resource limit");
     const auto color = [](float r, float g, float b, float a) {
         return std::isfinite(r) && std::isfinite(g) && std::isfinite(b) && std::isfinite(a) &&
@@ -23,6 +24,24 @@ void validateFrame(const Frame& f) {
         if (!std::isfinite(v.x) || !std::isfinite(v.y) || std::abs(v.x) > 1e8f || std::abs(v.y) > 1e8f ||
             !color(v.r, v.g, v.b, v.a))
             throw std::invalid_argument("Frame vertex requires finite coordinates and premultiplied RGBA");
+    }
+    std::size_t referenced = 0;
+    for (const auto& draw : f.draws) {
+        const std::size_t size = draw.indexed ? f.indices.size() : f.vertices.size();
+        if ((draw.coverage != Coverage::Triangles && draw.coverage != Coverage::Union) ||
+            draw.count == 0 || draw.count % 3 != 0 ||
+            draw.first > size || draw.count > size - draw.first ||
+            draw.count > MaxFrameElements - referenced)
+            throw std::invalid_argument("Invalid frame draw range or resource limit");
+        referenced += draw.count;
+        if (draw.coverage == Coverage::Union) {
+            const auto& first = f.vertices[draw.indexed ? f.indices[draw.first] : draw.first];
+            for (std::size_t i = 1; i < draw.count; ++i) {
+                const auto& v = f.vertices[draw.indexed ? f.indices[draw.first + i] : draw.first + i];
+                if (v.r != first.r || v.g != first.g || v.b != first.b || v.a != first.a)
+                    throw std::invalid_argument("Union coverage requires one premultiplied color");
+            }
+        }
     }
 }
 }}}
