@@ -432,10 +432,47 @@ jobs:
             build-r1/**/mutated.bin
             build-r1/debian-packages.txt
           if-no-files-found: error
+  cairo-image-source:
+    name: Cairo image source regression (Linux x64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Install binary dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y cmake ninja-build g++ \
+            libboost-log-dev libboost-filesystem-dev libboost-program-options-dev libeigen3-dev \
+            liblua5.4-dev libglew-dev libglm-dev libfreetype-dev rapidjson-dev python3-dev \
+            libglfw3-dev libcurl4-gnutls-dev libgtest-dev libgmock-dev \
+            libcairo2-dev libpango1.0-dev libgdk-pixbuf-2.0-dev libgtk-3-dev
+      - name: Require clean source
+        run: test -z "$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none)"
+      - name: Build and execute Cairo source tests
+        run: |
+          python3 -B scripts/run_renderer_checks.py --host-builds --platform LINUX-X64 \
+            --host-profile legacy --host-kind cli --host-tests ON --host-cairo \
+            --host-no-persistence --generator Ninja --timeout 300 --report-dir build-r1-cairo
+      - name: Retain Cairo source and process evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: renderer-r1-cairo-image-LINUX-X64
+          include-hidden-files: true
+          path: |
+            build-r1-cairo/**/*.json
+            build-r1-cairo/**/*.xml
+            build-r1-cairo/**/*.log
+            build-r1-cairo/**/.cmake/api/v1/reply/**
+            build-r1-cairo/**/bin/lcunittest*
+          if-no-files-found: error
   r1-source-contracts:
     name: R1 initial source contracts (not phase acceptance)
     if: always()
-    needs: [contracts, source]
+    needs: [contracts, source, cairo-image-source]
     runs-on: ubuntu-26.04
     steps:
       - env:
@@ -444,7 +481,7 @@ jobs:
           python3 - <<'PY'
           import json,os
           results=json.loads(os.environ['NEEDS_JSON'])
-          if set(results)!={'contracts','source'} or any(value['result']!='success' for value in results.values()):
+          if set(results)!={'contracts','source','cairo-image-source'} or any(value['result']!='success' for value in results.values()):
               raise SystemExit('Required source tuple failed/missing/skipped: '+str(results))
-          print('R1 library/UI/CLI source matrix passed on all five platforms; widget/runtime/package and R0/R1 acceptance remain separate')
+          print('R1 library/UI/CLI source matrix passed on all five platforms; Cairo image source passed on Linux x64; widget/runtime/package and R0/R1 acceptance remain separate')
           PY

@@ -1,6 +1,7 @@
 #include "renderer.h"
 #include "shader_p.h"
 #include "device_p.h"
+#include "faults_p.h"
 #include "painters/pathgeometry.h"
 #include "painters/pathframe.h"
 #include <QFile>
@@ -472,6 +473,31 @@ TEST_F(RenderBuildTest, RejectsInvalidThenRecovers) {
     auto f = ordinary(); f.vertices[0].x = std::numeric_limits<float>::infinity();
     EXPECT_THROW(renderer->render(f), std::invalid_argument);
     pixel(renderer->render(ordinary()), 10, 10, {{255, 0, 0, 255}});
+}
+TEST_F(RenderBuildTest, TerminalFailuresReleaseAndRecreate) {
+    using lc::rhi::test::Fault;
+    struct Reset { ~Reset() { lc::rhi::test::setFault(Fault::None); } } reset;
+    struct Case { Fault fault; const char* message; bool readbackQueued; };
+    const Case cases[] = {
+        {Fault::Begin, "RHI begin frame failed", false},
+        {Fault::AfterBegin, "Injected failure after RHI begin", false},
+        {Fault::QueuedReadback, "Injected failure after RHI readback queue", true},
+        {Fault::Submit, "RHI submit failed", true},
+        {Fault::IncompleteReadback, "Incomplete or invalid RHI readback", true},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.message);
+        lc::rhi::test::setFault(c.fault);
+        try { renderer->render(ordinary()); FAIL() << "Failure was not injected"; }
+        catch (const std::runtime_error& e) { EXPECT_STREQ(c.message, e.what()); }
+        EXPECT_EQ(c.readbackQueued ? 1u : 0u, lc::rhi::test::callbackCount());
+        try { renderer->render(ordinary()); FAIL() << "Failed host was reused"; }
+        catch (const std::runtime_error& e) { EXPECT_STREQ("RHI host has a latched terminal failure", e.what()); }
+        renderer.reset();
+        lc::rhi::test::setFault(Fault::None);
+        renderer = lc::rhi::createOffscreenRenderer(nativeApi);
+        pixel(renderer->render(ordinary()), 10, 10, {{255, 0, 0, 255}});
+    }
 }
 TEST_F(RenderBuildTest, OwnerThread) {
     auto other = std::async(std::launch::async, [&] {

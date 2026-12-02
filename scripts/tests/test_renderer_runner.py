@@ -273,8 +273,8 @@ class RhiRunnerTests(unittest.TestCase):
         self.write_results()
         with self.assertRaisesRegex(ValueError,'source differs'):self.result()
 
-    def test_each_cpu_preparation_source_is_required_and_hash_bound(self):
-        for path in sorted(p for p in runner.RHI_REQUIRED_INPUTS if 'painters/path' in p):
+    def test_cpu_preparation_and_fault_seam_sources_are_required_and_hash_bound(self):
+        for path in sorted(p for p in runner.RHI_REQUIRED_INPUTS if 'painters/path' in p or p.endswith('/faults_p.h')):
             with self.subTest(path=path):
                 for mode in ('missing','changed'):
                     data=dict(self.metadata)

@@ -14,10 +14,13 @@ Usage
 ./luacmdinterface -i file:test.py  -o test.tga     # requires WITH_PYTHONSCRIPT=ON
 ```
 
-Note: `-o test.png` (or any non-TGA extension) is IGNORED — the writer
-is always uncompressed 24-bit TGA regardless of the `-t` option value
-(pre-existing bug, phase-2 sub-plan optional fix-up).  On Linux CI the
-GL context requires `xvfb-run -a ./luacmdinterface ...`.
+The output is uncompressed 24-bit TGA. The default filename is `out.tga`;
+an extensionless filename also selects TGA. A `.tga` extension or explicit
+`-t tga` is case-insensitive. An explicit type takes precedence over the
+filename, so `-t tga -o image.dat` writes TGA bytes to `image.dat`.
+Unsupported types and inferred extensions such as `.png` fail before the
+graphics context is opened. On Linux the GL context requires
+`xvfb-run -a ./luacmdinterface ...`.
 
 Runtime dispatch
 ----------------

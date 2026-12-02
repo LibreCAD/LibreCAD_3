@@ -123,6 +123,7 @@ lckernel/geometry/comparecoordinate.cpp
 lckernel/operations/layerops.cpp
 luacmdinterface/dispatch_test.cpp
 luacmdinterface/tga_test.cpp
+luacmdinterface/checkedglew_test.cpp
 lckernel/logger/loggertest.cpp
 scripting/luapackagepath_test.cpp
 )
@@ -135,6 +136,7 @@ if(WITH_LEGACY_OPENGL_RENDERER)
 endif()
 
 if(WITH_CAIRO)
+    add_compile_definitions(LC_CAIRO_FIXTURE_DIR="${CMAKE_CURRENT_LIST_DIR}/lcviewernoqt/fixtures")
     list(APPEND src lcviewernoqt/testcairofactory.cpp)
 endif()
 

@@ -1,6 +1,9 @@
 #include "renderer.h"
 #include "shader_p.h"
 #include "device_p.h"
+#ifdef LC_RHI_TEST_FAULTS
+#include "tests/faults_p.h"
+#endif
 #include <QCryptographicHash>
 #include <QFile>
 #include <QGuiApplication>
@@ -23,6 +26,14 @@
 static void initializeRhiResourceObject() { Q_INIT_RESOURCE(lc_rhi_shaders); }
 
 namespace lc { namespace rhi {
+#ifdef LC_RHI_TEST_FAULTS
+namespace test {
+thread_local Fault activeFault = Fault::None;
+thread_local unsigned callbacks = 0;
+void setFault(Fault fault) { activeFault = fault; callbacks = 0; }
+unsigned callbackCount() { return callbacks; }
+}
+#endif
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -263,6 +274,9 @@ private:
 class OwnedFrame {
 public:
     explicit OwnedFrame(QRhi* rhi) : device(rhi) {
+#ifdef LC_RHI_TEST_FAULTS
+        require(test::activeFault != test::Fault::Begin, "RHI begin frame failed");
+#endif
         require(device->beginOffscreenFrame(&cb) == QRhi::FrameOpSuccess, "RHI begin frame failed");
     }
     ~OwnedFrame() { if (active) device->endOffscreenFrame(); }
@@ -377,13 +391,29 @@ struct OffscreenRenderer::Impl {
             }
             executor.prepare(device.get(), target.get(), f);
             completed = false; readback = QRhiReadbackResult();
-            readback.completed = [this] { completed = true; };
+            readback.completed = [this] {
+                completed = true;
+#ifdef LC_RHI_TEST_FAULTS
+                ++test::callbacks;
+#endif
+            };
             OwnedFrame frame(device.get());
+#ifdef LC_RHI_TEST_FAULTS
+            require(test::activeFault != test::Fault::AfterBegin, "Injected failure after RHI begin");
+#endif
             const auto counts = executor.render(frame.cb, target.get(), f);
             auto* updates = device->nextResourceUpdateBatch();
             updates->readBackTexture(QRhiReadbackDescription(texture.get()), &readback);
             frame.cb->resourceUpdate(updates);
-            require(frame.finish() == QRhi::FrameOpSuccess, "RHI submit failed");
+#ifdef LC_RHI_TEST_FAULTS
+            require(test::activeFault != test::Fault::QueuedReadback, "Injected failure after RHI readback queue");
+#endif
+            const auto status = frame.finish();
+#ifdef LC_RHI_TEST_FAULTS
+            require(test::activeFault != test::Fault::Submit, "RHI submit failed");
+            if (test::activeFault == test::Fault::IncompleteReadback) completed = false;
+#endif
+            require(status == QRhi::FrameOpSuccess, "RHI submit failed");
             require(completed && readback.format == QRhiTexture::RGBA8 && readback.pixelSize == QSize(f.width, f.height) &&
                     readback.data.size() == qsizetype(f.width) * f.height * 4, "Incomplete or invalid RHI readback");
             Snapshot result{f.width, f.height, std::vector<std::uint8_t>(std::size_t(f.width) * f.height * 4)};

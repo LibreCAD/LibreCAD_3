@@ -1,6 +1,16 @@
 #include "openglrenderpainter.h"
+#include "checkedglew_p.h"
+#include <stdexcept>
+#include <string>
+
+static_assert(GL_NO_ERROR==lc::viewer::detail::GlNoError && GL_INVALID_ENUM==lc::viewer::detail::GlInvalidEnum &&
+              GLEW_OK==lc::viewer::detail::GlewOk, "Unexpected GLEW/OpenGL constants");
 
 OpenglRenderPainter::OpenglRenderPainter(unsigned int width, unsigned int height)
+    : OpenglRenderPainter(width, height, false) {}
+
+OpenglRenderPainter::OpenglRenderPainter(unsigned int width, unsigned int height, bool checkedGlew)
+    : _checkedGlew(checkedGlew)
 {
     _renderer= new Renderer();
     set_manager(_renderer);
@@ -12,12 +22,23 @@ OpenglRenderPainter::OpenglRenderPainter(unsigned int width, unsigned int height
 void OpenglRenderPainter::create_resources()
 {
     //On Windows, GLEW context is not shared between libraries. We have to recreate it
-    GLenum err = glewInit();
-
-    if (err != GLEW_OK) {
-        LOG_ERROR << "GLEW Error in lcviewernoqt: " << glewGetErrorString(err) << std::endl;
+    if (_checkedGlew) {
+        GLenum glewError=GLEW_OK;
+        const auto status=lc::viewer::detail::checkedGlew([&] { return glewError=glewInit(); }, [] { return glGetError(); });
+        if (status==lc::viewer::detail::GlewBoundary::InitFailure)
+            throw std::runtime_error(std::string("Painter GLEW initialization failed: ")+
+                                     reinterpret_cast<const char*>(glewGetErrorString(glewError)));
+        if (status!=lc::viewer::detail::GlewBoundary::Ok)
+            throw std::runtime_error(status==lc::viewer::detail::GlewBoundary::PriorError ?
+                "OpenGL error before painter GLEW initialization" : "Unexpected painter GLEW probe error");
+    } else {
+        GLenum err = glewInit();
+        if (err != GLEW_OK) {
+            LOG_ERROR << "GLEW Error in lcviewernoqt: " << glewGetErrorString(err) << std::endl;
+        }
     }
     if (!GLEW_VERSION_2_1) {
+        if (_checkedGlew) throw std::runtime_error("Painter requires OpenGL 2.1");
         LOG_ERROR << "OpenGL version 2.1 is not available" << std::endl;
     }
 

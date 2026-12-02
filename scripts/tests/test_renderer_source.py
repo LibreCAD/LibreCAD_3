@@ -20,6 +20,22 @@ import run_renderer_checks as runner
 import validate_renderer_inventory as inventory
 
 
+class CairoFixtureInputsTests(unittest.TestCase):
+    def test_fixture_is_bound_and_missing_or_modified_inputs_are_detected(self):
+        with tempfile.TemporaryDirectory(prefix='cairo-fixture-') as directory:
+            root=Path(directory);fixture=root/runner.CAIRO_IMAGE_FIXTURE
+            fixture.parent.mkdir(parents=True);fixture.write_bytes(b'first')
+            listing=(runner.CAIRO_IMAGE_FIXTURE+'\0').encode()
+            with patch.object(inventory,'REPO_ROOT',root),patch.object(runner.subprocess,'check_output',return_value=listing):
+                for hosts in (False,True):
+                    before=runner.production_inputs(hosts)
+                    fixture.write_bytes(b'second')
+                    self.assertNotEqual(before[runner.CAIRO_IMAGE_FIXTURE],runner.production_inputs(hosts)[runner.CAIRO_IMAGE_FIXTURE])
+                    fixture.unlink()
+                    with self.assertRaisesRegex(ValueError,'Missing Cairo image fixture'):runner.production_inputs(hosts)
+                    fixture.write_bytes(b'first')
+
+
 class KernelObjectTests(unittest.TestCase):
     def setUp(self):
         temporary=tempfile.TemporaryDirectory(prefix='renderer-kernel-objects-');self.addCleanup(temporary.cleanup)
@@ -372,12 +388,13 @@ class SourceBuildTests(unittest.TestCase):
                 for item in target.get('artifacts',[]):
                     path=build/item['path'];path.parent.mkdir(exist_ok=True);path.write_bytes(b'synthetic-library-not-native')
         if name=='cpu-discovery':
-            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS)
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS)
             if getattr(self,'omit_tga',False):ids.remove(sorted(runner.TGA_TEST_IDS)[0])
+            if getattr(self,'omit_glew',False):ids.remove(next(iter(runner.GLEW_TEST_IDS)))
             listing=''.join(g+'.\n'+''.join('  '+i.split('.')[1]+'\n' for i in ids if i.startswith(g+'.')) for g in sorted({i.split('.')[0] for i in ids}))
             (where/'stdout.log').write_bytes((b'noise\n' if self.noise else b'LibreCAD v3.0 (synthetic fixture)\n')+listing.encode())
         if name=='cpu-tests':
-            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS)
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS)
             root=ET.Element('testsuites',tests=str(len(ids)),failures='1' if self.failure else '0',disabled='0',errors='0')
             for group in sorted({i.split('.')[0] for i in ids}):
                 names=[i.split('.')[1] for i in ids if i.startswith(group+'.')]
@@ -395,7 +412,7 @@ class SourceBuildTests(unittest.TestCase):
                 patch.object(runner.time,'time',return_value=1700000000.9):directory=self.execute()
         record=json.loads((directory/'source-build.json').read_text())
         self.assertIs(record['phase_or_platform_accepted'],False)
-        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS),record['cpu_executed_ids']);self.assertEqual(4,len(self.commands))
+        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS),record['cpu_executed_ids']);self.assertEqual(4,len(self.commands))
         for command,env in self.commands:
             self.assertNotIn('GTEST_FILTER',env);self.assertEqual('1700000000',env['SOURCE_DATE_EPOCH'])
         configure=self.commands[0][0];build=self.commands[1][0]
@@ -407,6 +424,10 @@ class SourceBuildTests(unittest.TestCase):
         self.assertEqual(set(runner.SOURCE_PRIVATE_PCH),set(record['private_pch']))
         self.assertNotIn('kernel_pch',record);self.assertNotIn('kernel_pch',record['source_checks'])
         self.assertIn('--config',build);self.assertIn('Release',build)
+
+    def test_source_rejects_compiled_out_glew_registration(self):
+        self.omit_glew=True
+        with self.assertRaisesRegex(ValueError,'Required GLEW boundary tests missing'):self.execute()
 
     def test_source_rejects_compiled_out_tga_registration(self):
         self.omit_tga=True
@@ -426,7 +447,7 @@ class SourceBuildTests(unittest.TestCase):
             self.assertAlmostEqual(expected,actual)
             self.assertTrue(0<actual<=300)
         record=json.loads((directory/'source-build.json').read_text())
-        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS),record['cpu_discovered_ids'])
+        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS),record['cpu_discovered_ids'])
         self.assertEqual(record['cpu_discovered_ids'],record['cpu_executed_ids'])
         self.assertEqual(8,len(record['cpu_headers']['objects_sha256']))
 
@@ -566,7 +587,7 @@ def library_graph(build,flags):
     if flags['WITH_PYTHONSCRIPT']:names+=['lcpythonscript','lcuipy_build_tree']
     for name in names:
         sources=[dict(path='lcviewernoqt/painters/opengl/createpainter.cpp' if name=='lcviewer_opengl' else name+'/fixture.cpp')]
-        if name=='lcunittest':sources+=[dict(path=runner.TGA_TEST_SOURCE,compileGroupIndex=0)]
+        if name=='lcunittest':sources+=[dict(path=p,compileGroupIndex=0) for p in (runner.TGA_TEST_SOURCE,runner.GLEW_TEST_SOURCE)]
         if name=='lcunittest' and flags['WITH_PYTHONSCRIPT']:sources+=[dict(path=p) for p in runner.PYTHON_TEST_SOURCES]
         if name=='lcunittest' and flags['WITH_LEGACY_OPENGL_RENDERER']:sources+=[dict(path='unittest/lcviewernoqt/fontbooktest.cpp')]
         (reply/(name+'.json')).write_text(json.dumps(dict(name=name,id=name+'::fixture',sources=sources,type='SHARED_LIBRARY',artifacts=[dict(path='lib/'+name+'.fixture')])))
@@ -665,8 +686,9 @@ def host_graph(build,flags):
         if name=='lcunittest':
             data['sources']+=[dict(path='unittest/'+n) for n in (runner.UI_TEST_SOURCES if flags['WITH_QT_UI'] else ())+(
                 ('persistence/dxfexporttest.cpp',) if flags['WITH_PERSISTENCE'] else ())+
-                (('lcviewernoqt/testcairofactory.cpp',) if flags['WITH_CAIRO'] else ())+
                 (('python/persistence_test.cpp','scripting/luapersistence_test.cpp') if flags['WITH_PYTHONSCRIPT'] and flags['WITH_PERSISTENCE'] else ())]
+        if name=='lcunittest' and flags['WITH_CAIRO']:
+            data['sources'].append(dict(path=runner.CAIRO_TEST_SOURCE,compileGroupIndex=0))
         if name=='lcuipy_build_tree':data.update(type='UTILITY',artifacts=[])
         path.write_text(json.dumps(data))
     sdk=build.parent/'synthetic-host-sdk';sdk.mkdir()
@@ -847,7 +869,10 @@ class HostSourceTests(unittest.TestCase):
             if where.name=='hosts' and getattr(self,'change_sdk',False):
                 (build.parent/'synthetic-host-sdk/Qt6Core/Qt6CoreConfig.cmake').write_bytes(b'changed synthetic SDK')
         if where.name=='cli-help':
-            self.assertEqual(1,expected_exit);(where/'stdout.log').write_bytes(b'Allowed options\n')
+            self.assertEqual(1,expected_exit);(where/'stdout.log').write_bytes(b'Allowed options\ndefault out.tga\n')
+        if where.name in ('cli-reject-inferred','cli-reject-explicit'):
+            self.assertEqual(1,expected_exit)
+            (where/'stderr.log').write_bytes(b'Unsupported output format: only TGA is supported\n')
         if where.name=='discovery':
             ui=self.host_flags['WITH_QT_UI']
             names=sorted(test.split('.')[1] for test in runner.TGA_TEST_IDS)
@@ -856,10 +881,24 @@ class HostSourceTests(unittest.TestCase):
             (where/'stdout.log').write_text(listing)
             suites=[dict(name='S',tests=2,testsuite=[dict(name=n,file=str(inventory.REPO_ROOT/'unittest/lckernel/math/code.h'),line=1) for n in ('A','B')])]
             suites.append(dict(name='CliTgaTest',tests=len(names),testsuite=[dict(name=n,file=str(inventory.REPO_ROOT/runner.TGA_TEST_SOURCE),line=1) for n in names]))
+            cairo_names=sorted(test.split('.')[1] for test in runner.CAIRO_TEST_IDS) if self.host_flags['WITH_CAIRO'] else []
+            if getattr(self,'omit_cairo',False) and cairo_names:cairo_names.pop(0)
+            if cairo_names:
+                listing+='ViewerFactoryTest.\n'+''.join('  '+name+'\n' for name in cairo_names)
+                (where/'stdout.log').write_text(listing)
+                origin='unittest/lckernel/math/code.h' if getattr(self,'wrong_cairo_origin',False) else runner.CAIRO_TEST_SOURCE
+                suites.append(dict(name='ViewerFactoryTest',tests=len(cairo_names),testsuite=[dict(name=n,file=str(inventory.REPO_ROOT/origin),line=1) for n in cairo_names]))
+            glew_names=sorted(test.split('.')[1] for test in runner.GLEW_TEST_IDS)
+            if getattr(self,'omit_glew',False):glew_names=[]
+            if glew_names:
+                listing+='CheckedGlewTest.\n'+''.join('  '+name+'\n' for name in glew_names)
+                (where/'stdout.log').write_text(listing)
+                origin='unittest/lckernel/math/code.h' if getattr(self,'wrong_glew_origin',False) else runner.GLEW_TEST_SOURCE
+                suites.append(dict(name='CheckedGlewTest',tests=len(glew_names),testsuite=[dict(name=n,file=str(inventory.REPO_ROOT/origin),line=1) for n in glew_names]))
             if ui:suites.append(dict(name='UI',tests=1,testsuite=[dict(name='Unexecuted',file=str(inventory.REPO_ROOT/'unittest/ui/testtoolbar.cpp'),line=1)]))
-            (where/'compiled-tests.json').write_text(json.dumps(dict(tests=2+len(names)+(1 if ui else 0),testsuites=suites)))
+            (where/'compiled-tests.json').write_text(json.dumps(dict(tests=2+len(names)+len(cairo_names)+len(glew_names)+(1 if ui else 0),testsuites=suites)))
         if where.name=='non-widget-tests':
-            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS)
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS)+(sorted(runner.CAIRO_TEST_IDS) if self.host_flags['WITH_CAIRO'] else [])
             root=ET.Element('testsuites',tests=str(len(ids)),failures='0',disabled='0',errors='0')
             for group in sorted({i.split('.')[0] for i in ids}):
                 names=[i.split('.')[1] for i in ids if i.startswith(group+'.')]
@@ -892,9 +931,58 @@ class HostSourceTests(unittest.TestCase):
         with patch.object(runner,'run_command',side_effect=self.command):
             return runner.build_host_source(self.args)
 
+    def test_cairo_host_rejects_missing_test_and_wrong_origin(self):
+        self.args.host_cairo=True;self.omit_cairo=True
+        with self.assertRaisesRegex(ValueError,'Required Cairo tests missing'):self.execute()
+        self.omit_cairo=False;self.wrong_cairo_origin=True
+        with self.assertRaisesRegex(ValueError,'Required Cairo test source origin mismatch'):self.execute()
+
+    def test_cairo_host_rejects_compiled_out_source(self):
+        real=runner.owns_test_source
+        with patch.object(runner,'owns_test_source',side_effect=lambda target,expected:
+                          False if expected==runner.CAIRO_TEST_SOURCE else real(target,expected)):
+            with self.assertRaisesRegex(ValueError,'Cairo test-source membership mismatch'):self.execute()
+
+    def test_cairo_required_ids_match_the_owned_source(self):
+        source=(inventory.REPO_ROOT/runner.CAIRO_TEST_SOURCE).read_text()
+        names=set(re.findall(r'TEST\(ViewerFactoryTest,\s*(\w+)\s*\)',source))
+        self.assertEqual(runner.CAIRO_TEST_IDS,{'ViewerFactoryTest.'+name for name in names})
+
+    def test_cairo_source_must_be_owned_and_compiled_once_as_cxx(self):
+        source=dict(path=runner.CAIRO_TEST_SOURCE,compileGroupIndex=0)
+        target=dict(sources=[source],compileGroups=[dict(language='CXX')])
+        self.assertTrue(runner.owns_test_source(target,runner.CAIRO_TEST_SOURCE))
+        for sources,groups in (([],target['compileGroups']),([source,source],target['compileGroups']),
+                ([dict(path=runner.CAIRO_TEST_SOURCE)],target['compileGroups']),
+                ([source],[dict(language='C')]),([dict(path='foreign/testcairofactory.cpp',compileGroupIndex=0)],target['compileGroups'])):
+            with self.subTest(sources=sources,groups=groups):
+                self.assertFalse(runner.owns_test_source(dict(sources=sources,compileGroups=groups),runner.CAIRO_TEST_SOURCE))
+
+    def test_host_rejects_compiled_out_glew_and_wrong_origin(self):
+        self.omit_glew=True
+        with self.assertRaisesRegex(ValueError,'Required GLEW boundary tests missing'):self.execute()
+        self.omit_glew=False;self.wrong_glew_origin=True
+        with self.assertRaisesRegex(ValueError,'GLEW boundary test source origin mismatch'):self.execute()
+
     def test_host_rejects_compiled_out_tga_registration(self):
         self.omit_tga=True
         with self.assertRaisesRegex(ValueError,'Required TGA tests missing'):self.execute()
+
+    def test_cli_format_checks_reject_missing_diagnostic_and_output_mutation(self):
+        self.args.host_kind='cli';self.args.host_no_persistence=True
+        for mutation in ('diagnostic','inferred-output','explicit-output'):
+            def command(argv,where,timeout,env,expected_exit=0):
+                result=self.command(argv,where,timeout,env,expected_exit)
+                if where.name=='cli-reject-inferred' and mutation=='diagnostic':
+                    (where/'stderr.log').write_bytes(b'wrong error')
+                if where.name=='cli-reject-inferred' and mutation=='inferred-output':
+                    Path(argv[argv.index('-o')+1]).write_bytes(b'unexpected')
+                if where.name=='cli-reject-explicit' and mutation=='explicit-output':
+                    Path(argv[argv.index('-o')+1]).write_bytes(b'overwritten')
+                return result
+            with self.subTest(mutation=mutation),patch.object(runner,'run_command',side_effect=command):
+                with self.assertRaisesRegex(ValueError,'unsupported-format diagnostic|changed output'):
+                    runner.build_host_source(self.args)
 
     def test_all_eight_host_modes_build_actual_hosts_and_keep_test_selection(self):
         for profile in runner.HOST_PROFILES:
@@ -906,7 +994,7 @@ class HostSourceTests(unittest.TestCase):
                         directory=self.execute()
                     record=json.loads((directory/'host-build.json').read_text())
                     self.assertFalse(record['phase_or_platform_accepted']);self.assertFalse(record['runtime_graphics_executed'])
-                    self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS) if tests=='ON' else [],record['executed_non_widget_ids'])
+                    self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.CAIRO_TEST_IDS) if tests=='ON' else [],record['executed_non_widget_ids'])
                     self.assertEqual(['UI.Unexecuted'] if tests=='ON' else [],record['unexecuted_widget_ids'])
                     for name in ('lcui_objects','lcui_bindings_objects','lcui_widgets_objects'):self.assertIn(name,record['artifacts_sha256'])
                     self.assertEqual(1200,record['profile_budget_seconds'])
@@ -1070,6 +1158,7 @@ class HostSourceTests(unittest.TestCase):
                         self.commands=[]
                         directory=self.execute();record=json.loads((directory/'host-build.json').read_text())
                         self.assertEqual(kind,record['host_kind']);self.assertEqual(kind=='cli',record['cli_help_executed'])
+                        self.assertEqual(kind=='cli',record['cli_format_rejections_executed'])
                         names=record['artifacts_sha256']
                         self.assertEqual(kind=='ui','librecad' in names);self.assertEqual(kind=='cli','luacmdinterface' in names)
                         self.assertEqual(not no_persistence,'persistence' in names)
@@ -1348,8 +1437,9 @@ class LibraryMatrixTests(unittest.TestCase):
                 path=tree/'python-runtime-inventory.txt';path.write_text(path.read_text().replace('3.12.10','3.12.11'))
         if where.parent.name in runner.LIBRARY_PROFILES and where.name in ('cpu-discovery','cpu-tests'):
             legacy,_,python=runner.LIBRARY_PROFILES[where.parent.name]
-            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS)
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS)
             if getattr(self,'omit_tga',False):ids.remove(sorted(runner.TGA_TEST_IDS)[0])
+            if getattr(self,'omit_glew',False):ids.remove(next(iter(runner.GLEW_TEST_IDS)))
             if python and not getattr(self,'omit_python',False):
                 ids+=['PythonRuntime.IsolatedProviderIgnoresAmbientPaths','PythonRuntime.RuntimeConfigurationIsValidatedInFreshProcesses']
                 if getattr(self,'omit_probe',False):ids.pop()
@@ -1373,6 +1463,10 @@ class LibraryMatrixTests(unittest.TestCase):
         with patch.object(runner,'rhi_selection',return_value=self.selected),patch.object(runner,'run_command',side_effect=self.command):
             return runner.build_rhi_source(self.args)
 
+    def test_library_rejects_compiled_out_glew_registration(self):
+        self.omit_glew=True
+        with self.assertRaisesRegex(ValueError,'Required GLEW boundary tests missing'):self.execute()
+
     def test_library_rejects_compiled_out_tga_registration(self):
         self.omit_tga=True
         with self.assertRaisesRegex(ValueError,'Required TGA tests missing'):self.execute()
@@ -1383,7 +1477,7 @@ class LibraryMatrixTests(unittest.TestCase):
         self.assertEqual(list(runner.LIBRARY_PROFILES),[r['profile'] for r in record['library_matrix']])
         self.assertEqual(78,len(self.commands))
         for r in record['library_matrix']:
-            self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS),r['base_cpu_ids']);self.assertIs(r['phase_or_platform_accepted'],False)
+            self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS),r['base_cpu_ids']);self.assertIs(r['phase_or_platform_accepted'],False)
             self.assertEqual(2 if r['options']['WITH_PYTHONSCRIPT'] else 0,len(r['python_ids']))
             self.assertEqual(sorted(runner.LEGACY_TEST_IDS) if r['options']['WITH_LEGACY_OPENGL_RENDERER'] else [],r['backend_ids'])
             self.assertEqual(set(r['base_cpu_ids'])|set(r['python_ids'])|set(r['backend_ids']),set(r['cpu_ids']))
@@ -1668,6 +1762,28 @@ class SourceCheckGraphTests(unittest.TestCase):
         self.assertEqual({name:dict(target=name+'::fixture',standard=standard,headers=headers,private=True)
             for name,(standard,headers) in expected.items()},graph['private_pch'])
 
+    def test_glew_test_requires_its_id_origin_and_owned_cpp(self):
+        source=(inventory.REPO_ROOT/runner.GLEW_TEST_SOURCE).read_text()
+        actual={suite+'.'+name for suite,name in re.findall(r'^TEST\((\w+),\s*(\w+)\)',source,re.M)}
+        self.assertEqual(runner.GLEW_TEST_IDS,actual)
+        origins={test:dict(path=runner.GLEW_TEST_SOURCE) for test in actual}
+        runner.require_glew_tests(actual,origins)
+        with self.assertRaisesRegex(ValueError,'GLEW boundary tests missing'):runner.require_glew_tests([],origins)
+        bad={test:dict(path='unittest/foreign.cpp') for test in actual}
+        with self.assertRaisesRegex(ValueError,'source origin'):runner.require_glew_tests(actual,bad)
+        path=self.reply/'lcunittest.json';original=json.loads(path.read_text())
+        for change in ('missing','foreign','no-group','bad-group','duplicate','wrong-language'):
+            target=copy.deepcopy(original);sources=target['sources']
+            item=next(s for s in sources if s.get('path')==runner.GLEW_TEST_SOURCE)
+            if change=='missing':sources.remove(item)
+            elif change=='foreign':item['path']='foreign/'+runner.GLEW_TEST_SOURCE
+            elif change=='no-group':item.pop('compileGroupIndex')
+            elif change=='bad-group':item['compileGroupIndex']=False
+            elif change=='duplicate':sources.append(copy.deepcopy(item))
+            else:target['compileGroups'][item['compileGroupIndex']]['language']='C'
+            path.write_text(json.dumps(target))
+            with self.subTest(change=change),self.assertRaises(ValueError):self.check()
+
     def test_tga_tests_require_all_ids_and_their_owned_source(self):
         source=(inventory.REPO_ROOT/runner.TGA_TEST_SOURCE).read_text()
         actual={suite+'.'+name for suite,name in re.findall(r'^TEST\((\w+),\s*(\w+)\)',source,re.M)}
@@ -1913,6 +2029,34 @@ class SourceWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.text=(inventory.REPO_ROOT/'.github/workflows/renderer-source.yml').read_text()
 
+    def test_cairo_lane_adds_strict_native_host_without_changing_matrix(self):
+        block=self.text.split('\n  cairo-image-source:\n',1)[1].split('\n  r1-source-contracts:',1)[0]
+        for expected in ('runs-on: ubuntu-26.04','timeout-minutes: 60','--platform LINUX-X64',
+                '--host-profile legacy','--host-kind cli','--host-tests ON','--host-cairo',
+                '--host-no-persistence','--generator Ninja','--timeout 300','if: always()',
+                'include-hidden-files: true','if-no-files-found: error'):
+            self.assertIn(expected,block)
+        self.assertIn('contract_scope: [libraries-core, libraries-python, cli, cli-persistence, ui, both]',self.text)
+        self.assertIn('needs: [contracts, source, cairo-image-source]',self.text)
+
+    def test_aggregate_rejects_failed_missing_skipped_or_extra_source_jobs(self):
+        block=self.text.split('\n  r1-source-contracts:\n',1)[1]
+        self.assertIn('if: always()',block)
+        code=textwrap.dedent(block.split("python3 - <<'PY'\n",1)[1].split('\n          PY',1)[0])
+        good={name:dict(result='success') for name in ('contracts','source','cairo-image-source')}
+        def run(value):
+            with patch.dict(os.environ,NEEDS_JSON=json.dumps(value)):
+                exec(compile(code,'source aggregate','exec'),{})
+        run(good)
+        for name in good:
+            for status in ('failure','cancelled','skipped'):
+                value=copy.deepcopy(good);value[name]['result']=status
+                with self.subTest(name=name,status=status),self.assertRaises(SystemExit):run(value)
+            value=copy.deepcopy(good);del value[name]
+            with self.subTest(missing=name),self.assertRaises(SystemExit):run(value)
+        value=copy.deepcopy(good);value['unexpected']=dict(result='success')
+        with self.assertRaises(SystemExit):run(value)
+
     def test_windows_library_compiler_exports_only_validated_owned_variables(self):
         marker='- name: Activate selected Windows library compiler'
         block=self.text.split(marker,1)[1].split('\n      - name:',1)[0]
@@ -2103,7 +2247,7 @@ class SourceWorkflowTests(unittest.TestCase):
 
     def test_all_five_native_tuples_are_required_without_emulation_or_source_fallback(self):
         self.assertEqual({'LINUX-X64','LINUX-ARM64','MAC-X64','MAC-ARM64','WIN-X64'},set(re.findall(r'platform: ([A-Z0-9-]+)',self.text)))
-        self.assertIn('fail-fast: false',self.text);self.assertIn('needs: [contracts, source]',self.text)
+        self.assertIn('fail-fast: false',self.text);self.assertIn('needs: [contracts, source, cairo-image-source]',self.text)
         self.assertIn("any(value['result']!='success' for value in results.values())",self.text)
         self.assertIn("'--build=never'",self.text);self.assertNotIn('--build=missing',self.text)
         self.assertIn('--force-bottle --ignore-dependencies',self.text)

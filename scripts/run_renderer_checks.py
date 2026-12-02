@@ -215,10 +215,11 @@ RHI_SOURCE_SMOKE_IDS = frozenset({
     'RenderBuildTest.OrderedCoverageAllowsMixedIndexedAndNonIndexedRanges',
     'RenderBuildTest.UnionCoverageRecyclesStencilWithoutErasingColor',
     'RenderBuildTest.CoverageTargetRecreationAndLegacyRecovery',
+    'RenderBuildTest.TerminalFailuresReleaseAndRecreate',
 })
 RHI_REQUIRED_INPUTS = frozenset({
     'lcrenderer/rhi/renderer.cpp', 'lcrenderer/rhi/device_p.h',
-    'lcrenderer/rhi/tests/buildtest.cpp', 'lcrenderer/rhi/tests/provenance.h',
+    'lcrenderer/rhi/tests/buildtest.cpp', 'lcrenderer/rhi/tests/faults_p.h', 'lcrenderer/rhi/tests/provenance.h',
     'lcviewernoqt/painters/renderframe.cpp', 'lcviewernoqt/painters/renderframe.h',
     'lcviewernoqt/painters/pathfill.cpp', 'lcviewernoqt/painters/pathframe.cpp', 'lcviewernoqt/painters/pathframe.h', 'lcviewernoqt/painters/pathgeometry.cpp',
     'lcviewernoqt/painters/pathgeometry.h', 'lcviewernoqt/painters/pathnumeric_p.h',
@@ -606,7 +607,9 @@ SOURCE_PRIVATE_PCH={
     'lcunittest':('17',('<Eigen/Dense>','<gtest/gtest.h>'))}
 
 TGA_TEST_SOURCE='unittest/luacmdinterface/tga_test.cpp'
-TGA_TEST_IDS={'CliTgaTest.OddWidthsHaveTightBottomLeftBgrRowsAndExplicitHeader',
+TGA_TEST_IDS={'CliTgaTest.OutputTypeSelectionIsExplicitAndCaseInsensitive',
+              'CliTgaTest.FramebufferMustCoverRequestedPixels',
+              'CliTgaTest.OddWidthsHaveTightBottomLeftBgrRowsAndExplicitHeader',
               'CliTgaTest.DimensionsAndPayloadAreValidatedBeforeWriting',
               'CliTgaTest.DimensionsAreEncodedInLittleEndian',
               'CliTgaTest.ShortHeaderPayloadAndFlushFailuresPropagate'}
@@ -616,12 +619,32 @@ def require_tga_tests(discovered,origins=None):
     if origins is not None and any(origins.get(test,{}).get('path')!=TGA_TEST_SOURCE for test in TGA_TEST_IDS):
         raise ValueError('Required TGA test source origin mismatch')
 
+CAIRO_TEST_SOURCE='unittest/lcviewernoqt/testcairofactory.cpp'
+CAIRO_TEST_IDS={'ViewerFactoryTest.CairoOwnsCpuPixels',
+                'ViewerFactoryTest.ImageEntityDrawsTranslatedTranslucentRowsRepeatedly'}
+
+def require_cairo_tests(discovered,origins):
+    if not CAIRO_TEST_IDS<=set(discovered):raise ValueError('Required Cairo tests missing')
+    if any(origins.get(test,{}).get('path')!=CAIRO_TEST_SOURCE for test in CAIRO_TEST_IDS):
+        raise ValueError('Required Cairo test source origin mismatch')
+
+GLEW_TEST_SOURCE='unittest/luacmdinterface/checkedglew_test.cpp'
+GLEW_TEST_IDS={'CheckedGlewTest.RejectsPriorAndUnexpectedErrorsAndOnlyToleratesProbeEnum'}
+
+def require_glew_tests(discovered,origins=None):
+    if not GLEW_TEST_IDS<=set(discovered):raise ValueError('Required GLEW boundary tests missing')
+    if origins is not None and any(origins.get(test,{}).get('path')!=GLEW_TEST_SOURCE for test in GLEW_TEST_IDS):
+        raise ValueError('Required GLEW boundary test source origin mismatch')
+
 def owns_tga_source(target):
+    return owns_test_source(target,TGA_TEST_SOURCE)
+
+def owns_test_source(target,expected):
     matches=[]
     for source in target.get('sources',[]):
         if not isinstance(source,dict) or not isinstance(source.get('path'),str):continue
         path=Path(source['path']);path=path if path.is_absolute() else inventory.REPO_ROOT/path
-        if path.resolve()==(inventory.REPO_ROOT/TGA_TEST_SOURCE).resolve():matches.append(source)
+        if path.resolve()==(inventory.REPO_ROOT/expected).resolve():matches.append(source)
     if len(matches)!=1:return False
     index=matches[0].get('compileGroupIndex');groups=target.get('compileGroups',[])
     return (type(index) is int and isinstance(groups,list) and 0<=index<len(groups) and
@@ -644,6 +667,8 @@ def source_check_graph(build):
     private_pch=source_private_pch_graph(targets)
     if not owns_tga_source(targets['lcunittest']):
         raise ValueError('Required TGA test source missing')
+    if not owns_test_source(targets['lcunittest'],GLEW_TEST_SOURCE):
+        raise ValueError('Required GLEW boundary test source missing')
     return dict(target=target['id'],required_targets=required,dependency_ids=sorted(ids),
                 private_pch=private_pch)
 
@@ -773,12 +798,15 @@ def library_profile_graph(build,flags,hosts=False):
         raise ValueError('Legacy test-source membership mismatch: fontbooktest.cpp')
     if owns_tga_source(targets.get('lcunittest',{}))!=flags['WITH_UNITTESTS']:
         raise ValueError('TGA test-source membership mismatch')
+    if owns_test_source(targets.get('lcunittest',{}),GLEW_TEST_SOURCE)!=flags['WITH_UNITTESTS']:
+        raise ValueError('GLEW boundary test-source membership mismatch')
     if any(p.endswith('scripting/luapersistence_test.cpp') for p in sources('lcunittest'))!=(flags['WITH_PYTHONSCRIPT'] and flags['WITH_PERSISTENCE'] and flags['WITH_UNITTESTS']):
         raise ValueError('Lua persistence test-source membership mismatch')
     if hosts:
+        if owns_test_source(targets.get('lcunittest',{}),CAIRO_TEST_SOURCE)!=(flags['WITH_CAIRO'] and flags['WITH_UNITTESTS']):
+            raise ValueError('Cairo test-source membership mismatch')
         test_sources={name:ui for name in UI_TEST_SOURCES}
         test_sources.update({'persistence/dxfexporttest.cpp':flags['WITH_PERSISTENCE'],
-            'lcviewernoqt/testcairofactory.cpp':flags['WITH_CAIRO'],
             'python/persistence_test.cpp':flags['WITH_PYTHONSCRIPT'] and flags['WITH_PERSISTENCE']})
         for name,enabled in test_sources.items():
             if any(p.endswith(name) for p in sources('lcunittest'))!=(enabled and flags['WITH_UNITTESTS']):
@@ -946,7 +974,7 @@ def build_library_matrix(args,selected,sdk,parent,tests=True,inputs=None):
         app=build/'bin'/('lcunittest'+('.exe' if sys.platform=='win32' else ''));binary=sha256(app.read_bytes())
         step([str(app),'--gtest_list_tests'],'cpu-discovery')
         listing=re.sub(br'^LibreCAD v[^\r\n]+\r?\n',b'',(directory/'cpu-discovery/stdout.log').read_bytes(),count=1)
-        found=gtest_discovery(listing);require_tga_tests(found);xml=directory/'cpu-tests/tests.xml'
+        found=gtest_discovery(listing);require_tga_tests(found);require_glew_tests(found);xml=directory/'cpu-tests/tests.xml'
         step([str(app),'--gtest_output=xml:'+str(xml)],'cpu-tests');gtest_results(xml.read_bytes(),found)
         backend_ids=LEGACY_TEST_IDS if legacy else set()
         if (set(found)&LEGACY_TEST_IDS)!=backend_ids:raise ValueError('Library profile omitted or leaked legacy tests')
@@ -970,13 +998,18 @@ def build_library_matrix(args,selected,sdk,parent,tests=True,inputs=None):
     return records
 
 
+CAIRO_IMAGE_FIXTURE = 'unittest/lcviewernoqt/fixtures/image-5x5.png'
+
+
 def production_inputs(hosts=False):
     paths=subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z'],
         cwd=inventory.REPO_ROOT).decode().split('\0')
-    return {p:sha256((inventory.REPO_ROOT/p).read_bytes()) for p in sorted(set(paths)) if p and
-        (Path(p).suffix in ('.c','.cpp','.h','.hpp','.in','.cmake','.vert','.frag') or Path(p).name in ('CMakeLists.txt','conanfile.py')
+    result = {p:sha256((inventory.REPO_ROOT/p).read_bytes()) for p in sorted(set(paths)) if p and
+        (p == CAIRO_IMAGE_FIXTURE or Path(p).suffix in ('.c','.cpp','.h','.hpp','.in','.cmake','.vert','.frag') or Path(p).name in ('CMakeLists.txt','conanfile.py')
          or (hosts and p.startswith(('lcUI/','res/','lcUIPy/'))))
         and (inventory.REPO_ROOT/p).is_file()}
+    if CAIRO_IMAGE_FIXTURE not in result:raise ValueError('Missing Cairo image fixture')
+    return result
 
 
 def host_object_graph(build,flags):
@@ -1232,7 +1265,18 @@ def build_host_source(args):
     app=lambda name:build/'bin'/(name+('.exe' if sys.platform=='win32' else ''))
     if cli:
         where=step([str(app('luacmdinterface')),'--help'],'cli-help',1)
-        if b'Allowed options' not in (where/'stdout.log').read_bytes():raise ValueError('Missing real CLI help')
+        help_text=(where/'stdout.log').read_bytes()
+        if b'Allowed options' not in help_text or b'default out.tga' not in help_text:
+            raise ValueError('Missing real CLI help or TGA default')
+        missing=directory/'inferred-unsupported.png'
+        explicit=directory/'explicit-unsupported.tga';explicit.write_bytes(b'unchanged')
+        for label,path,options in (('cli-reject-inferred',missing,[]),
+                                   ('cli-reject-explicit',explicit,['-t','png'])):
+            where=step([str(app('luacmdinterface')),'-i','file:nonexistent.lua','-o',str(path),*options],label,1)
+            if b'Unsupported output format: only TGA is supported' not in (where/'stderr.log').read_bytes():
+                raise ValueError('Missing CLI unsupported-format diagnostic')
+        if missing.exists() or explicit.read_bytes()!=b'unchanged':
+            raise ValueError('Unsupported CLI format changed output')
     discovered=[];selection=dict(required_ids=[],widget_ids=[],origins={})
     if tests:
         where=step([str(app('lcunittest')),'--gtest_list_tests',
@@ -1241,6 +1285,9 @@ def build_host_source(args):
         discovered=gtest_discovery(listing)
         selection=host_test_selection(inventory._bounded_bytes(where/'compiled-tests.json',8*1024*1024),discovered,inputs)
         require_tga_tests(discovered,selection['origins'])
+        if flags['WITH_CAIRO']:require_cairo_tests(discovered,selection['origins'])
+
+        require_glew_tests(discovered,selection['origins'])
         if not ui and selection['widget_ids']:raise ValueError('CLI-only build contains widget test registrations')
         where=step([str(app('lcunittest')),'--gtest_filter='+':'.join(selection['required_ids']),
             '--gtest_output=xml:'+str(directory/'non-widget-tests/tests.xml')],'non-widget-tests')
@@ -1280,6 +1327,7 @@ def build_host_source(args):
         commands=commands,observed=observed,ui_objects=objects,artifacts_sha256=artifacts,
         discovered_ids=discovered,executed_non_widget_ids=selection['required_ids'],test_origins=selection['origins'],
         unexecuted_widget_ids=selection['widget_ids'],runtime_graphics_executed=False,cli_help_executed=cli,
+        cli_format_rejections_executed=cli,
         installation=installation,installed_python_executed=False,
         profile_budget_seconds=1200,command_timeout_seconds=args.timeout)
     (directory/'host-build.json').write_text(json.dumps(record,indent=2)+'\n')
@@ -1385,7 +1433,7 @@ def build_rhi_source(args):
     # or individual tests. Every discovered test must execute without a skip.
     listing=(directory/'cpu-discovery/stdout.log').read_bytes()
     listing=re.sub(br'^LibreCAD v[^\r\n]+\r?\n',b'',listing,count=1)
-    discovered=gtest_discovery(listing);require_tga_tests(discovered);xml=directory/'cpu-tests/tests.xml'
+    discovered=gtest_discovery(listing);require_tga_tests(discovered);require_glew_tests(discovered);xml=directory/'cpu-tests/tests.xml'
     step([str(executable),'--gtest_output=xml:'+str(xml)],'cpu-tests')
     tests=gtest_results(xml.read_bytes(),discovered)
     if libraries and discovered!=libraries[0]['cpu_ids']:

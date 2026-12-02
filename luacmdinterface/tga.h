@@ -4,9 +4,23 @@
 #include <cstdint>
 #include <limits>
 #include <ostream>
+#include <string>
 #include <vector>
 
 namespace lc { namespace cli {
+// Explicit type takes precedence over filename extension. An extensionless
+// filename denotes TGA. ASCII-only comparison avoids locale and signed-char UB.
+inline bool acceptsTga(const std::string& explicitType, const std::string& extension) {
+    const auto& type=explicitType.empty() ? extension : explicitType;
+    if (type.empty()) return true;
+    const std::size_t begin=type[0]=='.' ? 1 : 0;
+    if (type.size()-begin!=3) return false;
+    const auto lower=[](char c) { return c>='A' && c<='Z' ? char(c-'A'+'a') : c; };
+    return lower(type[begin])=='t' && lower(type[begin+1])=='g' && lower(type[begin+2])=='a';
+}
+inline bool framebufferFits(int width, int height, int actualWidth, int actualHeight) {
+    return width>0 && height>0 && actualWidth>=width && actualHeight>=height;
+}
 // OpenGL BGR bytes in bottom-left row order, matching a 24-bit TGA descriptor.
 inline bool tgaByteCount(int width, int height, std::size_t& bytes) {
     if (width <= 0 || height <= 0 || width > 65535 || height > 65535) return false;

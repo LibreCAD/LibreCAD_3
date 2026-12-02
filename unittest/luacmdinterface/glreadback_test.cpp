@@ -1,5 +1,9 @@
 #include <gtest/gtest.h>
 #include "luacmdinterface/glreadback.h"
+#include "painters/opengl/checkedfactory_p.h"
+#include "painters/lcpainter.h"
+#include <memory>
+#include <stdexcept>
 #include <GLFW/glfw3.h>
 #include <algorithm>
 #include <array>
@@ -9,6 +13,12 @@
 TEST(CliGlReadbackTest, TightOddRowsAndAllPackStateAreRestored) {
     ASSERT_TRUE(glfwInit());
     glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
+#ifdef __APPLE__
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,2);
+    glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT,GL_TRUE);
+#endif
     GLFWwindow* window=glfwCreateWindow(5,3,"readback test",nullptr,nullptr);
     if (!window) { glfwTerminate();FAIL() << "Could not create OpenGL test context"; }
     glfwMakeContextCurrent(window);
@@ -57,4 +67,29 @@ TEST(CliGlReadbackTest, TightOddRowsAndAllPackStateAreRestored) {
     checkState();
     glBindBuffer(GL_PIXEL_PACK_BUFFER,0);glDeleteBuffers(1,&pbo);
     glfwDestroyWindow(window);glfwTerminate();
+}
+
+TEST(CliGlReadbackTest, PainterRejectsEarlierErrorAndRecoversOnCleanContext) {
+    ASSERT_TRUE(glfwInit());
+    glfwWindowHint(GLFW_VISIBLE,GLFW_FALSE);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);
+#ifdef __APPLE__
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,2);
+    glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
+#else
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,0);
+#endif
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT,GL_TRUE);
+    GLFWwindow* window=glfwCreateWindow(5,3,"painter boundary test",nullptr,nullptr);
+    if (!window) { glfwTerminate();FAIL() << "Could not create OpenGL test context"; }
+    glfwMakeContextCurrent(window);glewExperimental=GL_TRUE;
+    if (glewInit()!=GLEW_OK) { glfwDestroyWindow(window);glfwTerminate();FAIL() << "GLEW initialization failed"; }
+    ASSERT_TRUE(lc::cli::clearGlewProbeError());
+    auto painter=std::unique_ptr<lc::viewer::LcPainter>(lc::viewer::createCheckedOpenGLPainter(5,3));
+    glReadBuffer(GLenum(0xffffffffu)); // GL_INVALID_ENUM predates the second initialization.
+    EXPECT_THROW(painter->create_resources(),std::runtime_error);
+    EXPECT_EQ(GL_NO_ERROR,glGetError()); // Error was reported, not silently ignored.
+    EXPECT_NO_THROW(painter->create_resources());
+    EXPECT_EQ(GL_NO_ERROR,glGetError());
+    painter.reset();glfwDestroyWindow(window);glfwTerminate();
 }

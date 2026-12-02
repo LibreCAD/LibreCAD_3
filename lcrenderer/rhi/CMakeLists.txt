@@ -54,7 +54,9 @@ qt_add_shaders(lcrenderer_rhi lc_rhi_shaders PREFIX "/librecad/rhi" BASE shaders
 
 if(WITH_RENDERER_TESTS)
     find_package(GTest REQUIRED)
+    target_compile_definitions(lcrenderer_rhi PRIVATE LC_RHI_TEST_FAULTS)
     add_executable(lcrenderertest tests/buildtest.cpp)
+    target_compile_definitions(lcrenderertest PRIVATE LC_RHI_TEST_FAULTS)
     set(_contracts "${CMAKE_SOURCE_DIR}/unittest/rendering/fixtures/renderer_contracts.json")
     file(SHA256 "${_contracts}" _contracts_sha256)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_contracts}")
@@ -73,7 +75,7 @@ if(WITH_RENDERER_TESTS)
         lcviewernoqt/painters/pathrecorder.h lcviewernoqt/painters/pathstroke.cpp lcrenderer/rhi/CMakeLists.txt
         lcrenderer/rhi/renderer.cpp lcrenderer/rhi/renderer.h lcrenderer/rhi/shader_p.h lcrenderer/rhi/device_p.h
         lcrenderer/rhi/shaders/triangles.vert lcrenderer/rhi/shaders/triangles.frag
-        lcrenderer/rhi/tests/buildtest.cpp lcrenderer/rhi/tests/headercheck.cpp
+        lcrenderer/rhi/tests/buildtest.cpp lcrenderer/rhi/tests/faults_p.h lcrenderer/rhi/tests/headercheck.cpp
         lcrenderer/rhi/tests/provenance.h lcrenderer/rhi/tests/build.json.in
         lcrenderer/rhi/spike/cmake/LegacyQtMacSdk.cmake)
     list(SORT _rhi_inputs)

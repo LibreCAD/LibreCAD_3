@@ -20,9 +20,11 @@ class OpenglRenderPainter : public OpenglPainter
 
     Renderer* _renderer=NULL;
     LcPainter* _cacher_painter=NULL;
+    bool _checkedGlew=false;
 
 public:
     OpenglRenderPainter(unsigned int width, unsigned int height);
+    OpenglRenderPainter(unsigned int width, unsigned int height, bool checkedGlew);
     void new_device_size(unsigned int width, unsigned int height) override;
     void create_resources() override;
 

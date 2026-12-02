@@ -17,6 +17,7 @@
 
 #include "dispatch.h"
 #include "glreadback.h"
+#include <painters/opengl/checkedfactory_p.h>
 #include "moduleinventory.h"
 #include "tga.h"
 
@@ -29,7 +30,7 @@ namespace po = boost::program_options;
 
 using LcPainter = lc::viewer::LcPainter;
 
-static char const* const DEFAULT_OUT_FILENAME = "out.png";
+static char const* const DEFAULT_OUT_FILENAME = "out.tga";
 static const int DEFAULT_IMAGE_WIDTH = 400;
 static const int DEFAULT_IMAGE_HEIGHT = 400;
 
@@ -98,8 +99,8 @@ int main(int argc, char** argv) {
     ("width,w", po::value<int>(&width), "(optional) Set output image width, example -w 350")
     ("height,h", po::value<int>(&height), "(optional) Set output image height, example -h 200")
     ("ifile,i", po::value<std::string>(&fIn), "(required) Set LUA input file name, example: -i file:myFile.lua")
-    ("ofile,o", po::value<std::string>(&fOut), "(optional) Set output filename, example -o out.png")
-    ("otype,t", po::value<std::string>(&fType), "(optional) output file type, example -t tga");
+    ("ofile,o", po::value<std::string>(&fOut), "(optional) Set output filename, default out.tga")
+    ("otype,t", po::value<std::string>(&fType), "(optional) output file type (tga only)");
 
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
@@ -113,6 +114,12 @@ int main(int argc, char** argv) {
         }
 #endif
         std::cout << desc << "\n";
+        return 1;
+    }
+
+    const auto extension=fType.empty() ? boost::filesystem::path(fOut).extension().string() : std::string{};
+    if (!lc::cli::acceptsTga(fType,extension)) {
+        std::cerr << "Unsupported output format: only TGA is supported" << std::endl;
         return 1;
     }
 
@@ -139,22 +146,20 @@ int main(int argc, char** argv) {
                                lc::Color(0x00, 0x00, 0x00));
     _canvas->background().connect<lc::viewer::drawable::GradientBackground, &lc::viewer::drawable::GradientBackground::draw>(_gradientBackground.get());
 
-    /* try to guess from file extension the output type */
-    if (fType.empty()) {
-        fType = boost::filesystem::path(fOut).extension().string();
-        fType = fType.substr(fType.find_first_of('.') + 1);
-    }
-
-    std::transform(fType.begin(), fType.end(), fType.begin(), ::tolower);
-
-    LcPainter* lcPainter;
+    LcPainter* lcPainter=nullptr;
     if(!glfwInit()) {
         LOG_ERROR << "Failed to initialize GLFW";
         return -1;
     }
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+#ifdef __APPLE__
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+#else
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+#endif
+    glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_TRUE);
     glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, true);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 
@@ -192,11 +197,40 @@ int main(int argc, char** argv) {
         exit(1);
     }
 
+    GLboolean doubleBuffered=GL_FALSE;
+    glGetBooleanv(GL_DOUBLEBUFFER, &doubleBuffered);
+    if (glGetError()!=GL_NO_ERROR || doubleBuffered!=GL_TRUE) {
+        std::cerr << "A double-buffered OpenGL context is required" << std::endl;
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        delete readBuffer;
+        return 1;
+    }
+
+    GLint viewportLimit[2]={0,0};
+    glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewportLimit);
+    if (glGetError()!=GL_NO_ERROR ||
+            !lc::cli::framebufferFits(width,height,viewportLimit[0],viewportLimit[1])) {
+        std::cerr << "Requested image exceeds OpenGL viewport limits" << std::endl;
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        delete readBuffer;
+        return 1;
+    }
+
     LOG_INFO << (char*) glGetString(GL_VERSION) << std::endl;
 
-    lcPainter = lc::viewer::createOpenGLPainter(nullptr, width, height);
-
-    lcPainter->create_resources();
+    try {
+        lcPainter = lc::viewer::createCheckedOpenGLPainter(width, height);
+        lcPainter->create_resources();
+    } catch (const std::exception& error) {
+        std::cerr << "Could not initialize OpenGL painter: " << error.what() << std::endl;
+        delete lcPainter;
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        delete readBuffer;
+        return 1;
+    }
     _canvas->setPainter(lcPainter);
 
     // Set device width/height
@@ -277,24 +311,30 @@ int main(int argc, char** argv) {
     _canvas->render(*lcPainter, lc::viewer::VIEWER_DOCUMENT);
     _canvas->render(*lcPainter, lc::viewer::VIEWER_FOREGROUND);
 
-    glfwSwapBuffers(window);
-
     int result=0;
     try {
-        std::vector<std::uint8_t> pixels(pixelBytes);
-        if (!lc::cli::readTightBgr(width,height,pixels.data())) {
-            std::cerr << "Could not read the OpenGL framebuffer" << std::endl;
+        int framebufferWidth=0, framebufferHeight=0;
+        glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+        if (!lc::cli::framebufferFits(width,height,framebufferWidth,framebufferHeight)) {
+            std::cerr << "OpenGL framebuffer is smaller than the requested image" << std::endl;
             result=1;
         } else {
-            std::ofstream out(fOut,std::ios::binary);
-            if (!out || !lc::cli::writeTga(out,width,height,pixels)) result=1;
-            if (out.is_open()) { out.close(); if (!out) result=1; }
-            if (result) std::cerr << "Could not write TGA output: " << fOut << std::endl;
+            std::vector<std::uint8_t> pixels(pixelBytes);
+            if (!lc::cli::readTightBgr(width,height,pixels.data(),GL_BACK)) {
+                std::cerr << "Could not read the OpenGL framebuffer" << std::endl;
+                result=1;
+            } else {
+                std::ofstream out(fOut,std::ios::binary);
+                if (!out || !lc::cli::writeTga(out,width,height,pixels)) result=1;
+                if (out.is_open()) { out.close(); if (!out) result=1; }
+                if (result) std::cerr << "Could not write TGA output: " << fOut << std::endl;
+            }
         }
     } catch (const std::exception& error) {
         std::cerr << "Could not produce TGA output: " << error.what() << std::endl;
         result=1;
     }
+    glfwSwapBuffers(window);
 
     // Phase 6 PR-6.1 — was `LuaCustomEntityManager::getInstance().removePlugins()`.
     // In luacmdinterface this call happened at process exit (single-shot

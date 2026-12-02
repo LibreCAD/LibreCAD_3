@@ -30,6 +30,24 @@ private:
     bool badFlush;
 };
 }
+TEST(CliTgaTest, OutputTypeSelectionIsExplicitAndCaseInsensitive) {
+    using lc::cli::acceptsTga;
+    EXPECT_TRUE(acceptsTga("", ""));EXPECT_TRUE(acceptsTga("", ".tga"));
+    EXPECT_TRUE(acceptsTga("", ".TgA"));EXPECT_TRUE(acceptsTga("TGA", ".png"));
+    EXPECT_TRUE(acceptsTga(".tGa", ".png"));EXPECT_FALSE(acceptsTga("", ".png"));
+    EXPECT_FALSE(acceptsTga("png", ".tga"));EXPECT_FALSE(acceptsTga("tga ", ""));
+    EXPECT_FALSE(acceptsTga(std::string(1,char(0xff)), ""));EXPECT_FALSE(acceptsTga("", "."));
+}
+TEST(CliTgaTest, FramebufferMustCoverRequestedPixels) {
+    using lc::cli::framebufferFits;
+    EXPECT_TRUE(framebufferFits(101,80,101,80));
+    EXPECT_TRUE(framebufferFits(101,80,202,160));
+    EXPECT_FALSE(framebufferFits(101,80,100,80));
+    EXPECT_FALSE(framebufferFits(101,80,101,79));
+    EXPECT_FALSE(framebufferFits(101,80,0,0));
+    EXPECT_FALSE(framebufferFits(0,80,101,80));
+    EXPECT_FALSE(framebufferFits(101,-1,101,80));
+}
 TEST(CliTgaTest, OddWidthsHaveTightBottomLeftBgrRowsAndExplicitHeader) {
     for (int width:{1,3,5}) {
         const int height=2;
