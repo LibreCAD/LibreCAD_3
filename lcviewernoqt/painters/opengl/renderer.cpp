@@ -36,7 +36,10 @@ void Renderer::createResources()
     _shaders.linepattern_shader->unbind();
 
     _shaders.text_shader = new Shader();
-    _shaders.text_shader->gen(_shader_path+"text_shader.shader");
+    _shaders.text_shader->gen(_shader_path+"text_shader.shader", [](GLuint programId) {
+        glBindAttribLocation(programId, 0, "pos");
+        glBindAttribLocation(programId, 1, "texCoord");
+    });
     _shaders.text_shader->unbind();
 
     _cacherPtr->setShaderBook(_shaders);

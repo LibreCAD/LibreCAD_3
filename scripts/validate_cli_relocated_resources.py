@@ -14,6 +14,18 @@ import sys
 import tempfile
 
 
+def check_glyph_pixels(rendered, control):
+    # The fixture's fixed lines bound the text and determine the same view.
+    # Only the glyph area may change when the text entity is removed.
+    changed = []
+    for i in range(18, len(rendered), 3):
+        if rendered[i:i + 3] != control[i:i + 3]:
+            pixel = (i - 18) // 3
+            changed.append((pixel % 160, pixel // 160))
+    if not changed or any(not (25 <= x <= 100 and 35 <= y <= 65) for x, y in changed):
+        raise AssertionError("Expected localized glyph pixels in the fixed view")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("prefix", "fixture", "source", "build"):
@@ -67,8 +79,7 @@ def main():
             return data
         reference = success(build_exe, script, root / "reference.tga")
         without_text = success(build_exe, control, root / "no-text.tga")
-        if reference[18:] == without_text[18:]:
-            raise AssertionError("Text fixture produced no changed pixels")
+        check_glyph_pixels(reference, without_text)
         # Move only explicitly marked disposable paths, and restore even on error.
         renamed = []
         try:
@@ -82,6 +93,20 @@ def main():
             actual = success(exe, script, out)
             if actual != reference:
                 raise AssertionError("Relocated render differs from build-tree reference")
+            # Keep the text entity and its bounds, but suppress its pixels. This
+            # checks that removing the entity did not change the fitted view.
+            shader = assets / "shaders/text_shader.shader"
+            original = shader.read_text()
+            expression = "out_Color = u_Color * sampled;"
+            if original.count(expression) != 1:
+                raise AssertionError("Unexpected text shader")
+            shader.write_text(original.replace(expression, "out_Color = vec4(0.0);"))
+            try:
+                suppressed = success(exe, script, root / "suppressed-text.tga")
+            finally:
+                shader.write_text(original)
+            if suppressed != without_text:
+                raise AssertionError("No-text control changed the view or other pixels")
             link = root / "external cli link"
             link.symlink_to(exe)
             if success(link, script, root / "symlink.tga") != reference:
@@ -102,7 +127,7 @@ def main():
                 hidden.rename(path)
         print("fixture sha256:", hashlib.sha256(fixture.encode()).hexdigest())
         print("build and relocated TGA sha256:", hashlib.sha256(reference).hexdigest())
-        print("Symlink render matched; no-text control differs; missing shader and font failed clearly")
+        print("Symlink render matched; fixed-view glyph and suppressed-text controls passed; missing assets failed clearly")
 
 
 if __name__ == "__main__":

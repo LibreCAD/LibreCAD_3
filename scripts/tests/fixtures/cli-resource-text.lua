@@ -16,7 +16,7 @@ end
 local text = lc.builder.TextBuilder()
 text:setInsertionPoint(lc.geo.Coordinate(20, 40))
 text:setTextValue("LibreCAD")
-text:setHeight(16)
+text:setHeight(8)
 text:setLayer(layer)
 text:setTextFont("ABeeZee")
 entities:appendEntity(text:build())
