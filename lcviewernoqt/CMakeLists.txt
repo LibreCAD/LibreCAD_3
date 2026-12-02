@@ -251,6 +251,10 @@ if(WITH_LEGACY_OPENGL_RENDERER)
     string(APPEND FONT_PATH "/")
     configure_file(painters/opengl/resources/res.cpp.in
         "${CMAKE_CURRENT_BINARY_DIR}/legacy-res.cpp")
+    install(DIRECTORY painters/opengl/resources/shaders painters/opengl/resources/fonts
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/librecad/opengl")
+    install(FILES "${CMAKE_SOURCE_DIR}/unittest/rendering/fixtures/ABeeZee-OFL.txt"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/librecad/opengl/fonts")
     add_library(lcviewer_opengl SHARED ${legacy_srcs} ${legacy_hdrs}
         "${CMAKE_CURRENT_BINARY_DIR}/legacy-res.cpp")
     target_include_directories(lcviewer_opengl PRIVATE

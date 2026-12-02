@@ -388,13 +388,14 @@ class SourceBuildTests(unittest.TestCase):
                 for item in target.get('artifacts',[]):
                     path=build/item['path'];path.parent.mkdir(exist_ok=True);path.write_bytes(b'synthetic-library-not-native')
         if name=='cpu-discovery':
-            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS)
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS)
             if getattr(self,'omit_tga',False):ids.remove(sorted(runner.TGA_TEST_IDS)[0])
             if getattr(self,'omit_glew',False):ids.remove(next(iter(runner.GLEW_TEST_IDS)))
+            if getattr(self,'omit_lifetime',False):ids.remove(next(iter(runner.LIFETIME_TEST_IDS)))
             listing=''.join(g+'.\n'+''.join('  '+i.split('.')[1]+'\n' for i in ids if i.startswith(g+'.')) for g in sorted({i.split('.')[0] for i in ids}))
             (where/'stdout.log').write_bytes((b'noise\n' if self.noise else b'LibreCAD v3.0 (synthetic fixture)\n')+listing.encode())
         if name=='cpu-tests':
-            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS)
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS)
             root=ET.Element('testsuites',tests=str(len(ids)),failures='1' if self.failure else '0',disabled='0',errors='0')
             for group in sorted({i.split('.')[0] for i in ids}):
                 names=[i.split('.')[1] for i in ids if i.startswith(group+'.')]
@@ -412,7 +413,7 @@ class SourceBuildTests(unittest.TestCase):
                 patch.object(runner.time,'time',return_value=1700000000.9):directory=self.execute()
         record=json.loads((directory/'source-build.json').read_text())
         self.assertIs(record['phase_or_platform_accepted'],False)
-        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS),record['cpu_executed_ids']);self.assertEqual(4,len(self.commands))
+        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS),record['cpu_executed_ids']);self.assertEqual(4,len(self.commands))
         for command,env in self.commands:
             self.assertNotIn('GTEST_FILTER',env);self.assertEqual('1700000000',env['SOURCE_DATE_EPOCH'])
         configure=self.commands[0][0];build=self.commands[1][0]
@@ -424,6 +425,10 @@ class SourceBuildTests(unittest.TestCase):
         self.assertEqual(set(runner.SOURCE_PRIVATE_PCH),set(record['private_pch']))
         self.assertNotIn('kernel_pch',record);self.assertNotIn('kernel_pch',record['source_checks'])
         self.assertIn('--config',build);self.assertIn('Release',build)
+
+    def test_source_rejects_compiled_out_lifetime_registration(self):
+        self.omit_lifetime=True
+        with self.assertRaisesRegex(ValueError,'Required CLI lifetime tests missing'):self.execute()
 
     def test_source_rejects_compiled_out_glew_registration(self):
         self.omit_glew=True
@@ -447,7 +452,7 @@ class SourceBuildTests(unittest.TestCase):
             self.assertAlmostEqual(expected,actual)
             self.assertTrue(0<actual<=300)
         record=json.loads((directory/'source-build.json').read_text())
-        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS),record['cpu_discovered_ids'])
+        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS),record['cpu_discovered_ids'])
         self.assertEqual(record['cpu_discovered_ids'],record['cpu_executed_ids'])
         self.assertEqual(8,len(record['cpu_headers']['objects_sha256']))
 
@@ -587,7 +592,7 @@ def library_graph(build,flags):
     if flags['WITH_PYTHONSCRIPT']:names+=['lcpythonscript','lcuipy_build_tree']
     for name in names:
         sources=[dict(path='lcviewernoqt/painters/opengl/createpainter.cpp' if name=='lcviewer_opengl' else name+'/fixture.cpp')]
-        if name=='lcunittest':sources+=[dict(path=p,compileGroupIndex=0) for p in (runner.TGA_TEST_SOURCE,runner.GLEW_TEST_SOURCE)]
+        if name=='lcunittest':sources+=[dict(path=p,compileGroupIndex=0) for p in (runner.TGA_TEST_SOURCE,runner.GLEW_TEST_SOURCE,runner.LIFETIME_TEST_SOURCE)]
         if name=='lcunittest' and flags['WITH_PYTHONSCRIPT']:sources+=[dict(path=p) for p in runner.PYTHON_TEST_SOURCES]
         if name=='lcunittest' and flags['WITH_LEGACY_OPENGL_RENDERER']:sources+=[dict(path='unittest/lcviewernoqt/fontbooktest.cpp')]
         (reply/(name+'.json')).write_text(json.dumps(dict(name=name,id=name+'::fixture',sources=sources,type='SHARED_LIBRARY',artifacts=[dict(path='lib/'+name+'.fixture')])))
@@ -895,10 +900,17 @@ class HostSourceTests(unittest.TestCase):
                 (where/'stdout.log').write_text(listing)
                 origin='unittest/lckernel/math/code.h' if getattr(self,'wrong_glew_origin',False) else runner.GLEW_TEST_SOURCE
                 suites.append(dict(name='CheckedGlewTest',tests=len(glew_names),testsuite=[dict(name=n,file=str(inventory.REPO_ROOT/origin),line=1) for n in glew_names]))
+            lifetime_names=sorted(test.split('.')[1] for test in runner.LIFETIME_TEST_IDS)
+            if getattr(self,'omit_lifetime',False):lifetime_names.pop()
+            if lifetime_names:
+                listing+='CliLifetimeTest.\n'+''.join('  '+name+'\n' for name in lifetime_names)
+                (where/'stdout.log').write_text(listing)
+                origin='unittest/lckernel/math/code.h' if getattr(self,'wrong_lifetime_origin',False) else runner.LIFETIME_TEST_SOURCE
+                suites.append(dict(name='CliLifetimeTest',tests=len(lifetime_names),testsuite=[dict(name=n,file=str(inventory.REPO_ROOT/origin),line=1) for n in lifetime_names]))
             if ui:suites.append(dict(name='UI',tests=1,testsuite=[dict(name='Unexecuted',file=str(inventory.REPO_ROOT/'unittest/ui/testtoolbar.cpp'),line=1)]))
-            (where/'compiled-tests.json').write_text(json.dumps(dict(tests=2+len(names)+len(cairo_names)+len(glew_names)+(1 if ui else 0),testsuites=suites)))
+            (where/'compiled-tests.json').write_text(json.dumps(dict(tests=2+len(names)+len(cairo_names)+len(glew_names)+len(lifetime_names)+(1 if ui else 0),testsuites=suites)))
         if where.name=='non-widget-tests':
-            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS)+(sorted(runner.CAIRO_TEST_IDS) if self.host_flags['WITH_CAIRO'] else [])
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS)+(sorted(runner.CAIRO_TEST_IDS) if self.host_flags['WITH_CAIRO'] else [])
             root=ET.Element('testsuites',tests=str(len(ids)),failures='0',disabled='0',errors='0')
             for group in sorted({i.split('.')[0] for i in ids}):
                 names=[i.split('.')[1] for i in ids if i.startswith(group+'.')]
@@ -958,6 +970,12 @@ class HostSourceTests(unittest.TestCase):
             with self.subTest(sources=sources,groups=groups):
                 self.assertFalse(runner.owns_test_source(dict(sources=sources,compileGroups=groups),runner.CAIRO_TEST_SOURCE))
 
+    def test_host_rejects_compiled_out_lifetime_and_wrong_origin(self):
+        self.omit_lifetime=True
+        with self.assertRaisesRegex(ValueError,'Required CLI lifetime tests missing'):self.execute()
+        self.omit_lifetime=False;self.wrong_lifetime_origin=True
+        with self.assertRaisesRegex(ValueError,'CLI lifetime test source origin mismatch'):self.execute()
+
     def test_host_rejects_compiled_out_glew_and_wrong_origin(self):
         self.omit_glew=True
         with self.assertRaisesRegex(ValueError,'Required GLEW boundary tests missing'):self.execute()
@@ -994,7 +1012,7 @@ class HostSourceTests(unittest.TestCase):
                         directory=self.execute()
                     record=json.loads((directory/'host-build.json').read_text())
                     self.assertFalse(record['phase_or_platform_accepted']);self.assertFalse(record['runtime_graphics_executed'])
-                    self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.CAIRO_TEST_IDS) if tests=='ON' else [],record['executed_non_widget_ids'])
+                    self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS|runner.CAIRO_TEST_IDS) if tests=='ON' else [],record['executed_non_widget_ids'])
                     self.assertEqual(['UI.Unexecuted'] if tests=='ON' else [],record['unexecuted_widget_ids'])
                     for name in ('lcui_objects','lcui_bindings_objects','lcui_widgets_objects'):self.assertIn(name,record['artifacts_sha256'])
                     self.assertEqual(1200,record['profile_budget_seconds'])
@@ -1437,9 +1455,10 @@ class LibraryMatrixTests(unittest.TestCase):
                 path=tree/'python-runtime-inventory.txt';path.write_text(path.read_text().replace('3.12.10','3.12.11'))
         if where.parent.name in runner.LIBRARY_PROFILES and where.name in ('cpu-discovery','cpu-tests'):
             legacy,_,python=runner.LIBRARY_PROFILES[where.parent.name]
-            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS)
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS)
             if getattr(self,'omit_tga',False):ids.remove(sorted(runner.TGA_TEST_IDS)[0])
             if getattr(self,'omit_glew',False):ids.remove(next(iter(runner.GLEW_TEST_IDS)))
+            if getattr(self,'omit_lifetime',False):ids.remove(next(iter(runner.LIFETIME_TEST_IDS)))
             if python and not getattr(self,'omit_python',False):
                 ids+=['PythonRuntime.IsolatedProviderIgnoresAmbientPaths','PythonRuntime.RuntimeConfigurationIsValidatedInFreshProcesses']
                 if getattr(self,'omit_probe',False):ids.pop()
@@ -1463,6 +1482,10 @@ class LibraryMatrixTests(unittest.TestCase):
         with patch.object(runner,'rhi_selection',return_value=self.selected),patch.object(runner,'run_command',side_effect=self.command):
             return runner.build_rhi_source(self.args)
 
+    def test_library_rejects_compiled_out_lifetime_registration(self):
+        self.omit_lifetime=True
+        with self.assertRaisesRegex(ValueError,'Required CLI lifetime tests missing'):self.execute()
+
     def test_library_rejects_compiled_out_glew_registration(self):
         self.omit_glew=True
         with self.assertRaisesRegex(ValueError,'Required GLEW boundary tests missing'):self.execute()
@@ -1477,7 +1500,7 @@ class LibraryMatrixTests(unittest.TestCase):
         self.assertEqual(list(runner.LIBRARY_PROFILES),[r['profile'] for r in record['library_matrix']])
         self.assertEqual(78,len(self.commands))
         for r in record['library_matrix']:
-            self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS),r['base_cpu_ids']);self.assertIs(r['phase_or_platform_accepted'],False)
+            self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS),r['base_cpu_ids']);self.assertIs(r['phase_or_platform_accepted'],False)
             self.assertEqual(2 if r['options']['WITH_PYTHONSCRIPT'] else 0,len(r['python_ids']))
             self.assertEqual(sorted(runner.LEGACY_TEST_IDS) if r['options']['WITH_LEGACY_OPENGL_RENDERER'] else [],r['backend_ids'])
             self.assertEqual(set(r['base_cpu_ids'])|set(r['python_ids'])|set(r['backend_ids']),set(r['cpu_ids']))
@@ -1761,6 +1784,30 @@ class SourceCheckGraphTests(unittest.TestCase):
             'lcunittest':('17',['<Eigen/Dense>','<gtest/gtest.h>'])}
         self.assertEqual({name:dict(target=name+'::fixture',standard=standard,headers=headers,private=True)
             for name,(standard,headers) in expected.items()},graph['private_pch'])
+
+    def test_lifetime_tests_require_ids_origins_and_owned_cpp(self):
+        source=(inventory.REPO_ROOT/runner.LIFETIME_TEST_SOURCE).read_text()
+        actual={suite+'.'+name for suite,name in re.findall(r'^TEST\((\w+),\s*(\w+)\)',source,re.M)}
+        self.assertEqual(runner.LIFETIME_TEST_IDS,actual)
+        origins={test:dict(path=runner.LIFETIME_TEST_SOURCE) for test in actual}
+        runner.require_lifetime_tests(actual,origins)
+        for missing in actual:
+            with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,'CLI lifetime tests missing'):
+                runner.require_lifetime_tests(actual-{missing},origins)
+        bad={test:dict(path='unittest/foreign.cpp') for test in actual}
+        with self.assertRaisesRegex(ValueError,'source origin'):runner.require_lifetime_tests(actual,bad)
+        path=self.reply/'lcunittest.json';original=json.loads(path.read_text())
+        for change in ('missing','foreign','no-group','bad-group','duplicate','wrong-language'):
+            target=copy.deepcopy(original);sources=target['sources']
+            item=next(s for s in sources if s.get('path')==runner.LIFETIME_TEST_SOURCE)
+            if change=='missing':sources.remove(item)
+            elif change=='foreign':item['path']='foreign/'+runner.LIFETIME_TEST_SOURCE
+            elif change=='no-group':item.pop('compileGroupIndex')
+            elif change=='bad-group':item['compileGroupIndex']=False
+            elif change=='duplicate':sources.append(copy.deepcopy(item))
+            else:target['compileGroups'][item['compileGroupIndex']]['language']='C'
+            path.write_text(json.dumps(target))
+            with self.subTest(change=change),self.assertRaises(ValueError):self.check()
 
     def test_glew_test_requires_its_id_origin_and_owned_cpp(self):
         source=(inventory.REPO_ROOT/runner.GLEW_TEST_SOURCE).read_text()

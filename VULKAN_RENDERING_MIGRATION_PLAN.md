@@ -58,6 +58,31 @@ FreeType binary IDs to unavailable combinations. Seed the last validated zlib
 1.3.2 recipe revision for graph generation; retain each profile's complete
 generated lock, strict graph validation and binary-only installation.
 
+### Isolated CLI lifetime and curl callback — 2026-12-02
+
+An unmerged 3d51-based CLI candidate uses scoped cleanup so an attached canvas
+is detached, its painter is deleted with the OpenGL context current, then the
+window is destroyed and GLFW terminated on normal and error returns. An outer
+rethrow preserves uncaught exception termination after these local guards run.
+The CURL write callback receives its own local buffer, rejects multiplication
+overflow and catches allocation failures before returning through the C ABI.
+No URL/output selection or ordinary exit-code policy changes. The existing
+painter wrapper still owns raw renderer/cacher allocations without cleanup; this
+slice does not claim leak-free painter or GPU resources.
+
+Controlled Linux ARM64 Xvfb traces compare the exact 3d51 CLI main against the
+candidate using the same libraries: old success destroys its window before the
+painter and early script errors omit explicit cleanup; the candidate cleans up
+in order on success, unknown/missing/invalid script, injected first/second GLEW
+failure and a rethrown exception while preserving exit codes. The two CPU IDs
+are required with owned source in every test-enabled source/library/host and
+host-origin validation; the 151 source-protocol tests and synthetic-revision
+Linux ARM64 host source run passes 345 IDs. Mac ARM64 builds the CLI and
+passes both CPU tests, without a graphical GL claim. Native Windows/macOS runtime, fresh hosted CI
+and all renderer/hardware/package/phase/release gates remain open. Legacy stays
+default; upstream reconciliation remains separate. Evidence:
+`build/renderer-evidence/r24-ordered-coverage-20261201/cli-lifetime-prototype/`.
+
 ### Isolated checked CLI painter GLEW boundary — 2026-12-02
 
 An unmerged 10bf-based candidate guards the OpenGL painter's own GLEW call
@@ -4137,6 +4162,8 @@ the moving documentation is not a version-14 provider pin.
 
 | Date | State | Scope and next action |
 |---|---|---|
+| 2026-12-02 | Proposed CLI lifecycle and Unix resources | Combined 3d51-based CLI lifecycle/curl cleanup with installed shader/font discovery relative to Linux and macOS executables. Both ARM64 host/install profiles pass 345 tests; real relocated text, symlink, missing-resource and explicit override checks pass with configured disposable source/build hidden. Seven Linux controlled cleanup paths pass. The 3d51 baseline completed 63 source jobs across twelve attempts; fresh hosted CI is required for this candidate. Windows resource behavior, custom layouts, packaged builds and all hardware/phase/release gates remain open. Legacy stays default; upstream reconciliation remains separate. |
+| 2026-12-02 | Isolated CLI lifetime prototype | Scoped CLI shutdown detaches canvas, destroys painter before context/window and terminates GLFW on normal/error paths; CURL callback catches allocation failure and checks multiplication. Controlled Linux ARM64 pre/post traces cover script and GLEW failures and exception rethrow. Source-bound CPU tests and synthetic host pass. Native Windows/macOS and hosted CI, pre-existing painter raw allocation cleanup, all acceptance gates and separate upstream reconciliation remain open. Evidence: `build/renderer-evidence/r24-ordered-coverage-20261201/cli-lifetime-prototype/`. Full/worktree/actual-base 9162c853 plan checks and 31 checker regressions pass; worktree paths are mapped and actual-base retains the documented .gitignore exemption. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-12-02 | Proposed PR update: four combined slices | This 10bf-based PR change combines checked GLEW, CLI format/readback, Cairo image tests and RHI failure-path tests. Local Mac Metal and Linux strict Vulkan each pass 29 RHI tests; Linux Cairo+CLI source and actual GL fixture pass, as do Mac CLI rendering and three real-context GLEW/readback tests. Controlled Linux second-call errors reproduce the old failure and verify both accepted and rejected branches. The 10bf baseline passed 62/62 source jobs across two attempts; fresh hosted coverage is required for this combined revision, including the new Linux x64 Cairo lane. Platform/hardware/release gates remain open; simulated failures do not prove real device loss. Legacy stays default and upstream reconciliation remains separate. |
 | 2026-12-02 | Isolated checked CLI painter GLEW boundary | The CLI-only checked painter distinguishes prior GL errors from its own GLEW probe, rejects unknown errors and preserves later readback detection; GUI uses its old path. Local Linux ARM64 simulated second-GLEW repro, real GL and CLI checks pass; mandatory CPU ID/source/host-origin guards and negative fixtures added. Windows/macOS GL, native GL source CI, existing painter allocation cleanup, hosted source CI and all acceptance gates remain open. Evidence: `build/renderer-evidence/r24-ordered-coverage-20261201/checked-glew-prototype/`. Full/worktree/actual-base 9162c853 plan checks and 31 checker regressions pass; worktree paths are all mapped and actual-base retains the documented .gitignore exemption. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-12-02 | Provisional offscreen failure regression | A private test-build-only fault selector exercises the actual owned offscreen renderer at begin, after begin, queued readback, submit status and incomplete readback. Each failure latches the host, releases it on its owner thread and requires fresh-device pixel recovery; callback observations check the queued-readback unwind path. The tests simulate API failures and do not prove actual driver device loss or late callback behavior. Builds with WITH_RENDERER_TESTS=OFF contain no test seam; existing R1–R7, hardware and release gates remain open. |

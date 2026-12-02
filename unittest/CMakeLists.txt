@@ -124,6 +124,7 @@ lckernel/operations/layerops.cpp
 luacmdinterface/dispatch_test.cpp
 luacmdinterface/tga_test.cpp
 luacmdinterface/checkedglew_test.cpp
+luacmdinterface/lifetime_test.cpp
 lckernel/logger/loggertest.cpp
 scripting/luapackagepath_test.cpp
 )

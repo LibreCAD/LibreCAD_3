@@ -636,6 +636,15 @@ def require_glew_tests(discovered,origins=None):
     if origins is not None and any(origins.get(test,{}).get('path')!=GLEW_TEST_SOURCE for test in GLEW_TEST_IDS):
         raise ValueError('Required GLEW boundary test source origin mismatch')
 
+LIFETIME_TEST_SOURCE='unittest/luacmdinterface/lifetime_test.cpp'
+LIFETIME_TEST_IDS={'CliLifetimeTest.AcquiredResourcesReleaseOnceInReverseOrderOnExitAndException',
+                   'CliLifetimeTest.CurlCallbackHandlesChunksOverflowAndExceptions'}
+
+def require_lifetime_tests(discovered,origins=None):
+    if not LIFETIME_TEST_IDS<=set(discovered):raise ValueError('Required CLI lifetime tests missing')
+    if origins is not None and any(origins.get(test,{}).get('path')!=LIFETIME_TEST_SOURCE for test in LIFETIME_TEST_IDS):
+        raise ValueError('Required CLI lifetime test source origin mismatch')
+
 def owns_tga_source(target):
     return owns_test_source(target,TGA_TEST_SOURCE)
 
@@ -669,6 +678,8 @@ def source_check_graph(build):
         raise ValueError('Required TGA test source missing')
     if not owns_test_source(targets['lcunittest'],GLEW_TEST_SOURCE):
         raise ValueError('Required GLEW boundary test source missing')
+    if not owns_test_source(targets['lcunittest'],LIFETIME_TEST_SOURCE):
+        raise ValueError('Required CLI lifetime test source missing')
     return dict(target=target['id'],required_targets=required,dependency_ids=sorted(ids),
                 private_pch=private_pch)
 
@@ -800,6 +811,8 @@ def library_profile_graph(build,flags,hosts=False):
         raise ValueError('TGA test-source membership mismatch')
     if owns_test_source(targets.get('lcunittest',{}),GLEW_TEST_SOURCE)!=flags['WITH_UNITTESTS']:
         raise ValueError('GLEW boundary test-source membership mismatch')
+    if owns_test_source(targets.get('lcunittest',{}),LIFETIME_TEST_SOURCE)!=flags['WITH_UNITTESTS']:
+        raise ValueError('CLI lifetime test-source membership mismatch')
     if any(p.endswith('scripting/luapersistence_test.cpp') for p in sources('lcunittest'))!=(flags['WITH_PYTHONSCRIPT'] and flags['WITH_PERSISTENCE'] and flags['WITH_UNITTESTS']):
         raise ValueError('Lua persistence test-source membership mismatch')
     if hosts:
@@ -974,7 +987,7 @@ def build_library_matrix(args,selected,sdk,parent,tests=True,inputs=None):
         app=build/'bin'/('lcunittest'+('.exe' if sys.platform=='win32' else ''));binary=sha256(app.read_bytes())
         step([str(app),'--gtest_list_tests'],'cpu-discovery')
         listing=re.sub(br'^LibreCAD v[^\r\n]+\r?\n',b'',(directory/'cpu-discovery/stdout.log').read_bytes(),count=1)
-        found=gtest_discovery(listing);require_tga_tests(found);require_glew_tests(found);xml=directory/'cpu-tests/tests.xml'
+        found=gtest_discovery(listing);require_tga_tests(found);require_glew_tests(found);require_lifetime_tests(found);xml=directory/'cpu-tests/tests.xml'
         step([str(app),'--gtest_output=xml:'+str(xml)],'cpu-tests');gtest_results(xml.read_bytes(),found)
         backend_ids=LEGACY_TEST_IDS if legacy else set()
         if (set(found)&LEGACY_TEST_IDS)!=backend_ids:raise ValueError('Library profile omitted or leaked legacy tests')
@@ -1288,6 +1301,7 @@ def build_host_source(args):
         if flags['WITH_CAIRO']:require_cairo_tests(discovered,selection['origins'])
 
         require_glew_tests(discovered,selection['origins'])
+        require_lifetime_tests(discovered,selection['origins'])
         if not ui and selection['widget_ids']:raise ValueError('CLI-only build contains widget test registrations')
         where=step([str(app('lcunittest')),'--gtest_filter='+':'.join(selection['required_ids']),
             '--gtest_output=xml:'+str(directory/'non-widget-tests/tests.xml')],'non-widget-tests')
@@ -1433,7 +1447,7 @@ def build_rhi_source(args):
     # or individual tests. Every discovered test must execute without a skip.
     listing=(directory/'cpu-discovery/stdout.log').read_bytes()
     listing=re.sub(br'^LibreCAD v[^\r\n]+\r?\n',b'',listing,count=1)
-    discovered=gtest_discovery(listing);require_tga_tests(discovered);require_glew_tests(discovered);xml=directory/'cpu-tests/tests.xml'
+    discovered=gtest_discovery(listing);require_tga_tests(discovered);require_glew_tests(discovered);require_lifetime_tests(discovered);xml=directory/'cpu-tests/tests.xml'
     step([str(executable),'--gtest_output=xml:'+str(xml)],'cpu-tests')
     tests=gtest_results(xml.read_bytes(),discovered)
     if libraries and discovered!=libraries[0]['cpu_ids']:

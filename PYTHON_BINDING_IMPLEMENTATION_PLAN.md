@@ -36,6 +36,21 @@ its changed binary identities leave the selected Boost and FreeType packages
 unavailable. Seed the previously validated zlib 1.3.2 recipe revision while
 still generating and checking a complete binary-only lock for each profile.
 
+**Isolated CLI unwind prototype (2026-12-02):** an unmerged 3d51-based
+candidate detaches the canvas and releases the painter while the GLFW context
+is current, then destroys the window and terminates GLFW on normal and error
+returns. An outer rethrow permits scoped cleanup for otherwise uncaught C++
+exceptions without changing their termination behavior. Curl writes into a local
+buffer, checks callback-size overflow and catches allocation failures before
+returning across C. Controlled Linux ARM64 traces reproduce the old ordering/
+missing-cleanup behavior and verify success, malformed/missing/Lua failures,
+injected GLEW errors and exception unwinding. Two mandatory source-owned CPU
+IDs cover cleanup and callback behavior. The synthetic-revision Linux host source run passes 345 IDs and 151
+source-protocol tests pass; Mac ARM64 builds the CLI and passes both CPU tests.
+Native Windows/macOS GL and hosted CI remain open. Existing raw painter renderer/cacher allocations still lack owned
+cleanup; no leak-free claim is made. Legacy and all acceptance gates remain.
+Evidence: `build/renderer-evidence/r24-ordered-coverage-20261201/cli-lifetime-prototype/`.
+
 **Isolated checked CLI painter initialization (2026-12-02):** a 10bf-based
 candidate guards the second GLEW initialization inside the OpenGL painter only
 for CLI; the existing GUI path stays unchanged. It rejects prior/unknown errors,
@@ -3451,6 +3466,8 @@ the specific next action.
 
 | Review date | Affected gates | Plan change | Validation scope |
 |---|---|---|---|
+| 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Proposed CLI lifecycle and Unix installed resources | A 3d51-based combined candidate scopes CLI teardown and curl callback handling, and resolves installed OpenGL shaders/fonts relative to Linux/macOS CLI executables. Both ARM64 host/install profiles pass 345 tests; real relocated text, symlink, missing-resource and explicit override checks pass with configured disposable source/build trees hidden. Linux controlled cleanup traces cover seven success/error paths. The 3d51 baseline completed 63 source jobs across twelve attempts; fresh hosted CI is required for this candidate. Windows resource handling, custom layouts and package acceptance remain open. The existing .gitignore exemption covers unchanged generated-artifact rules in actual-base comparisons. |
+| 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Isolated CLI lifetime and curl callback | Controlled Linux ARM64 exact-base main comparison verifies cleanup order and unchanged exit codes on success and failure, plus exception rethrow after cleanup; source-bound CPU tests and synthetic host pass. Native Windows/macOS and hosted CI, pre-existing painter raw allocation cleanup, phase/package/release acceptance and upstream reconciliation remain open. Evidence: `build/renderer-evidence/r24-ordered-coverage-20261201/cli-lifetime-prototype/`. Full/worktree/actual-base 9162c853 plan checks and 31 checker regressions pass; worktree paths are mapped and actual-base retains the documented .gitignore exemption. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Proposed PR update: checked GLEW, CLI, Cairo and offscreen failure slices | This 10bf-based PR change retains the source-owned GLEW, TGA, Cairo and RHI test guards. Local Mac Metal/CLI and Linux strict Vulkan/Cairo+CLI source checks pass; Mac real-context GLEW/readback tests and controlled Linux second-GLEW injection pass. The 10bf baseline passed 62/62 source jobs across two attempts; fresh hosted coverage is required for this combined revision. Native Windows runtime, platform/hardware/package/release gates and real driver-loss behavior remain open. The existing .gitignore exemption covers unchanged generated-artifact rules in actual-base comparisons. |
 | 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Isolated checked CLI painter GLEW boundary | Local ARM64 injected second-call enum, unrelated-error rejection, opt-in GL and normal CLI checks pass; mandatory CPU test/source/origin guards are added. Native Windows/macOS GL, hosted CI, legacy painter allocation ownership and all phase/package/release gates remain open. Evidence: `build/renderer-evidence/r24-ordered-coverage-20261201/checked-glew-prototype/`. Full/worktree/actual-base 9162c853 plan checks and 31 checker regressions pass; worktree paths are all mapped and actual-base retains the documented .gitignore exemption. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Provisional offscreen failure testing | Test-only private faults exercise real offscreen frame ownership and terminal recovery without changing the public API; builds with WITH_RENDERER_TESTS=OFF contain no test seam. Hosted, native architecture, hardware and release gates remain open. The existing exact .gitignore exemption covers unchanged generated-artifact rules in base-ref comparisons. |

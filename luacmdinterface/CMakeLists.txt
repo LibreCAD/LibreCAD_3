@@ -70,12 +70,26 @@ set(src
     main.cpp
 )
 set(hdrs
+    curlwrite.h
+    lifetime.h
     dispatch.h
     glreadback.h
     tga.h
 )
 
+# Unix CLI installed resources are resolved relative to the actual executable.
+# Build-tree invocations continue to use the existing source-tree defaults.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    file(RELATIVE_PATH LC_CLI_INSTALL_DATA_RELATIVE
+        "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/librecad/opengl")
+    set(LC_CLI_BUILD_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+    set(SHADER_PATH "${CMAKE_SOURCE_DIR}/lcviewernoqt/painters/opengl/resources/shaders/")
+    set(FONT_PATH "${CMAKE_SOURCE_DIR}/lcviewernoqt/painters/opengl/resources/fonts/")
+    configure_file(resourcepaths.h.in "${CMAKE_CURRENT_BINARY_DIR}/resourcepaths.h" @ONLY)
+endif()
+
 add_executable(luacmdinterface ${src} ${hdrs})
+target_include_directories(luacmdinterface PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 # kaguya's headers use uint8_t without including <cstdint>; see the top-level
 # CMakeLists.txt. Applied here rather than project-wide so it cannot reach a C
