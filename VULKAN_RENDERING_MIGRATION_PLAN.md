@@ -58,6 +58,31 @@ FreeType binary IDs to unavailable combinations. Seed the last validated zlib
 1.3.2 recipe revision for graph generation; retain each profile's complete
 generated lock, strict graph validation and binary-only installation.
 
+### Source-CI retry and macOS process scope — 2026-12-02
+
+At `ed0f66eae2cd128e19c73e1348c3000491f3bb29`, source run 46952027507
+attempt 1 completed 49 jobs, then the Intel combined UI/CLI tests-on profile
+exhausted its unchanged 1,200-second total budget during test compilation
+(Ninja 79/92; no compiler error). Twelve Mac ARM64 jobs remained queued for
+about 90 minutes with no active jobs; the run was canceled and its unfinished
+jobs retried as attempt 2. The Intel profile then passed 573 selected non-widget
+tests with no skips; 130 discovered widget tests were not run. Fifty jobs have
+passed, with twelve Mac ARM jobs queued. Earlier green results on other revisions do
+not establish a five-platform pass for this revision. Preserve all per-command and
+profile limits and coverage while investigating this intermittent timeout.
+
+A native macOS reproduction also shows that Ninja can put children in separate
+process groups: the existing `process_group_retired` receipt establishes only
+that the launcher's group retired, not that all descendants retired. A child
+can additionally escape the private session via `setsid`. Do not treat that
+receipt as proof of full descendant cleanup. A stronger, race-safe ownership
+mechanism remains open; session enumeration alone does not prove retirement.
+The source-CI result does not close any hardware, phase, package or release gate.
+The legacy shader parser can index before its stage array if input precedes the
+first stage marker; malformed-resource handling needs a separately validated
+fix. An automatic security review blocked a delegated fix investigation; no
+fix or validation is claimed.
+
 ### Proposed legacy text attribute correction — 2026-12-02
 
 The original relocation text/control comparison changed autoScale and did not

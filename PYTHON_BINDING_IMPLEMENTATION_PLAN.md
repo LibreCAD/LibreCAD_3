@@ -36,6 +36,16 @@ its changed binary identities leave the selected Boost and FreeType packages
 unavailable. Seed the previously validated zlib 1.3.2 recipe revision while
 still generating and checking a complete binary-only lock for each profile.
 
+**Source-CI status (2026-12-02):** exact renderer revision `ed0f66ea`
+has 49 completed jobs in run 46952027507 attempt 1; the Intel combined
+Python/UI/CLI tests-on build exhausted its unchanged 1,200-second total budget
+during test compilation, and twelve Mac ARM jobs remained queued. Unfinished
+jobs were retried: Intel passed 573 selected non-widget tests without skips,
+while twelve Mac ARM jobs remain queued. A macOS Ninja probe also showed that a process-group
+retirement receipt does not establish retirement of all descendants; a
+race-safe ownership solution remains open. This updates shared CI evidence, not
+Python binding acceptance. Renderer defaults and all acceptance gates stay open.
+
 **Isolated CLI unwind prototype (2026-12-02):** an unmerged 3d51-based
 candidate detaches the canvas and releases the painter while the GLFW context
 is current, then destroys the window and terminates GLFW on normal and error
@@ -3466,6 +3476,7 @@ the specific next action.
 
 | Review date | Affected gates | Plan change | Validation scope |
 |---|---|---|---|
+| 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Record source-CI timeout and Darwin process scope | Run 46952027507 attempt 1 on ed0f66ea completed 49 jobs; Intel combined tests-on hit the unchanged total budget, and twelve Mac ARM jobs remained queued. The Intel retry passed 573 selected non-widget tests without skips; twelve Mac ARM jobs remain queued. Native probes show group retirement does not establish retirement of all Ninja descendants; race-safe full ownership remains open. No implementation, acceptance, timeout or default change is claimed. Plan full, worktree and origin/master checks, 31 checker tests, renderer inventory and whitespace checks pass; upstream reconciliation remains separate. Exemption: .gitignore retains generated build-r1 exclusions and maintained renderer CMake includes. |
 | 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Correct legacy text vertex attributes and fixed-view evidence | Bind the text shader position and UV attributes to the glyph VAO slots and replace the autoscale-changing text comparison with localized fixed-view and text-present transparent-shader controls. Native Mac ARM64 and Linux ARM64 real-GL isolated checks pass; hosted CI, other platforms, package, hardware and release acceptance stay open. Legacy stays default and upstream reconciliation remains separate. The existing `.gitignore` exemption retains generated build-r1 exclusions and maintained renderer CMake includes. |
 | 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Restore scriptable resource generation test | The e54f source protocol ran 906 tests and found one failure because install commands entered the resource-generation fragment executed by cmake -P. Move the unchanged install rules after the library declaration; the original generation test and assertions remain intact. The 906 local script tests pass with 12 expected macOS skips; fresh five-platform CI is required. Legacy, acceptance gates, budgets and separate upstream reconciliation remain unchanged. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-12-02 | S0, S1, S2, S3, S4, S5, S6, S7, DOC, PLAN-SYNC, LINUX-X64, LINUX-ARM64, APPIMAGE-X64, SNAP-AMD64, WIN-X64, MAC-ARM64, MAC-X64 | Proposed CLI lifecycle and Unix installed resources | A 3d51-based combined candidate scopes CLI teardown and curl callback handling, and resolves installed OpenGL shaders/fonts relative to Linux/macOS CLI executables. Both ARM64 host/install profiles pass 345 tests; relocated fixture-output, symlink, missing-resource and explicit override checks pass with configured disposable source/build trees hidden. The original text/no-text comparison changed autoscale and did not establish Mac glyph rendering; see the corrected fixed-view control in the newest receipt. Linux controlled cleanup traces cover seven success/error paths. The 3d51 baseline completed 63 source jobs across twelve attempts; fresh hosted CI is required for this candidate. Windows resource handling, custom layouts and package acceptance remain open. The existing .gitignore exemption covers unchanged generated-artifact rules in actual-base comparisons. |
