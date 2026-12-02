@@ -42,8 +42,11 @@ TEST(Point3D, EditingAndCopyPreserveCoordinatesAndIdentity) {
     expectPosition(asPoint(point->scale(Coordinate(1, 2, 3), Coordinate(2, 3, 4))), 5, 8, 19);
     expectPosition(asPoint(point->mirror(Coordinate(0, 0, 42), Coordinate(1, 0, 42))), 3, -4, 7);
     const Coordinate axis1(0, 0, 0), axis2(1, 2, 3);
-    const auto expected = Coordinate(3, 4, 7).mirror(axis1, axis2);
-    expectPosition(asPoint(point->mirror(axis1, axis2)), expected.x(), expected.y(), expected.z());
+    const auto reflected = asPoint(point->mirror(axis1, axis2));
+    ASSERT_NE(reflected, nullptr);
+    EXPECT_NEAR(reflected->x(), 11.0 / 7.0, 1e-12);
+    EXPECT_NEAR(reflected->y(), 36.0 / 7.0, 1e-12);
+    EXPECT_NEAR(reflected->z(), 47.0 / 7.0, 1e-12);
     const auto unchanged = asPoint(point->mirror(axis1, axis1));
     expectPosition(unchanged, 3, 4, 7);
     ASSERT_NE(unchanged, nullptr);

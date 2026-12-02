@@ -89,6 +89,8 @@ TEST(SelectionTest, DragElevatedPointPreservesElevationAcrossMoves) {
     const auto moved = std::dynamic_pointer_cast<const lc::entity::Point>(document->entityByID(point->id()));
     ASSERT_TRUE(moved);
     EXPECT_DOUBLE_EQ(moved->x(), 9); EXPECT_DOUBLE_EQ(moved->y(), 10); EXPECT_DOUBLE_EQ(moved->z(), 100);
+    ASSERT_EQ(canvas->selectedDrawables().size(), 1u);
+    EXPECT_EQ(canvas->selectedDrawables().front()->entity(), moved);
     ASSERT_TRUE(history->canUndo()); history->undo();
     const auto restored = std::dynamic_pointer_cast<const lc::entity::Point>(document->entityByID(point->id()));
     ASSERT_TRUE(restored); EXPECT_DOUBLE_EQ(restored->x(), 3); EXPECT_DOUBLE_EQ(restored->z(), 100);
@@ -124,6 +126,10 @@ TEST(SelectionTest, DragCoincidentPointsPreservesEachElevation) {
     ASSERT_TRUE(a); ASSERT_TRUE(b);
     EXPECT_DOUBLE_EQ(a->x(), 9); EXPECT_DOUBLE_EQ(a->y(), 10); EXPECT_DOUBLE_EQ(a->z(), 20);
     EXPECT_DOUBLE_EQ(b->x(), 9); EXPECT_DOUBLE_EQ(b->y(), 10); EXPECT_DOUBLE_EQ(b->z(), 100);
+    const auto selected = canvas->selectedEntities();
+    EXPECT_EQ(selected.asVector().size(), 2u);
+    EXPECT_TRUE(selected.entityByID(a->id()) != nullptr);
+    EXPECT_TRUE(selected.entityByID(b->id()) != nullptr);
     ASSERT_TRUE(history->canUndo()); history->undo();
     const auto restoredA = std::dynamic_pointer_cast<const lc::entity::Point>(document->entityByID(first->id()));
     const auto restoredB = std::dynamic_pointer_cast<const lc::entity::Point>(document->entityByID(second->id()));

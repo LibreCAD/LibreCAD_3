@@ -1,4 +1,5 @@
 #include <cad/interface/unmanageddraggable.h>
+#include <algorithm>
 #include <cmath>
 #include "dragmanager.h"
 
@@ -145,10 +146,20 @@ void DragManager::onMouseRelease() {
             }
         }
         _builder->execute();
+        // The removal commit can clear the selection while the drag preview
+        // is active. Restore the reinserted entities without duplicating any
+        // unmanaged or otherwise still-selected drawables.
+        for (const auto& entity : _replacementEntities) {
+            const auto current = _docCanvas->document()->entityByID(entity->id());
+            const auto& selected = _docCanvas->selectedDrawables();
+            const auto alreadySelected = std::any_of(selected.begin(), selected.end(), [&](const auto& drawable) {
+                return drawable->entity()->id() == entity->id();
+            });
+            if (current && !alreadySelected) _docCanvas->selectEntity(current);
+        }
         _replacementEntities.clear();
-        _docCanvas->updateSelection();
-
         _entityDragged = false;
+        _docCanvas->updateSelection();
     }
 }
 
