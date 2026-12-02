@@ -71,6 +71,8 @@ set(src
 )
 set(hdrs
     dispatch.h
+    glreadback.h
+    tga.h
 )
 
 add_executable(luacmdinterface ${src} ${hdrs})

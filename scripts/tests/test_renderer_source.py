@@ -372,11 +372,17 @@ class SourceBuildTests(unittest.TestCase):
                 for item in target.get('artifacts',[]):
                     path=build/item['path'];path.parent.mkdir(exist_ok=True);path.write_bytes(b'synthetic-library-not-native')
         if name=='cpu-discovery':
-            (where/'stdout.log').write_bytes((b'noise\n' if self.noise else b'LibreCAD v3.0 (synthetic fixture)\n')+b'S.\n  A\n  B\n')
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS)
+            if getattr(self,'omit_tga',False):ids.remove(sorted(runner.TGA_TEST_IDS)[0])
+            listing=''.join(g+'.\n'+''.join('  '+i.split('.')[1]+'\n' for i in ids if i.startswith(g+'.')) for g in sorted({i.split('.')[0] for i in ids}))
+            (where/'stdout.log').write_bytes((b'noise\n' if self.noise else b'LibreCAD v3.0 (synthetic fixture)\n')+listing.encode())
         if name=='cpu-tests':
-            root=ET.Element('testsuites',tests='2',failures='1' if self.failure else '0',disabled='0',errors='0')
-            suite=ET.SubElement(root,'testsuite',name='S',tests='2',failures='0',disabled='0',errors='0',skipped='0')
-            for n in ('A','B'):ET.SubElement(suite,'testcase',name=n,classname='S',status='run',result='completed')
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS)
+            root=ET.Element('testsuites',tests=str(len(ids)),failures='1' if self.failure else '0',disabled='0',errors='0')
+            for group in sorted({i.split('.')[0] for i in ids}):
+                names=[i.split('.')[1] for i in ids if i.startswith(group+'.')]
+                suite=ET.SubElement(root,'testsuite',name=group,tests=str(len(names)),failures='0',disabled='0',errors='0',skipped='0')
+                for n in names:ET.SubElement(suite,'testcase',name=n,classname=group,status='run',result='completed')
             ET.ElementTree(root).write(where/'tests.xml')
         return dict(synthetic_only=True)
 
@@ -389,7 +395,7 @@ class SourceBuildTests(unittest.TestCase):
                 patch.object(runner.time,'time',return_value=1700000000.9):directory=self.execute()
         record=json.loads((directory/'source-build.json').read_text())
         self.assertIs(record['phase_or_platform_accepted'],False)
-        self.assertEqual(['S.A','S.B'],record['cpu_executed_ids']);self.assertEqual(4,len(self.commands))
+        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS),record['cpu_executed_ids']);self.assertEqual(4,len(self.commands))
         for command,env in self.commands:
             self.assertNotIn('GTEST_FILTER',env);self.assertEqual('1700000000',env['SOURCE_DATE_EPOCH'])
         configure=self.commands[0][0];build=self.commands[1][0]
@@ -401,6 +407,10 @@ class SourceBuildTests(unittest.TestCase):
         self.assertEqual(set(runner.SOURCE_PRIVATE_PCH),set(record['private_pch']))
         self.assertNotIn('kernel_pch',record);self.assertNotIn('kernel_pch',record['source_checks'])
         self.assertIn('--config',build);self.assertIn('Release',build)
+
+    def test_source_rejects_compiled_out_tga_registration(self):
+        self.omit_tga=True
+        with self.assertRaisesRegex(ValueError,'Required TGA tests missing'):self.execute()
 
     def test_aggregate_source_build_keeps_one_shared_300_second_deadline(self):
         self.args.timeout=300;observed=[]
@@ -416,7 +426,7 @@ class SourceBuildTests(unittest.TestCase):
             self.assertAlmostEqual(expected,actual)
             self.assertTrue(0<actual<=300)
         record=json.loads((directory/'source-build.json').read_text())
-        self.assertEqual(['S.A','S.B'],record['cpu_discovered_ids'])
+        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS),record['cpu_discovered_ids'])
         self.assertEqual(record['cpu_discovered_ids'],record['cpu_executed_ids'])
         self.assertEqual(8,len(record['cpu_headers']['objects_sha256']))
 
@@ -556,6 +566,7 @@ def library_graph(build,flags):
     if flags['WITH_PYTHONSCRIPT']:names+=['lcpythonscript','lcuipy_build_tree']
     for name in names:
         sources=[dict(path='lcviewernoqt/painters/opengl/createpainter.cpp' if name=='lcviewer_opengl' else name+'/fixture.cpp')]
+        if name=='lcunittest':sources+=[dict(path=runner.TGA_TEST_SOURCE,compileGroupIndex=0)]
         if name=='lcunittest' and flags['WITH_PYTHONSCRIPT']:sources+=[dict(path=p) for p in runner.PYTHON_TEST_SOURCES]
         if name=='lcunittest' and flags['WITH_LEGACY_OPENGL_RENDERER']:sources+=[dict(path='unittest/lcviewernoqt/fontbooktest.cpp')]
         (reply/(name+'.json')).write_text(json.dumps(dict(name=name,id=name+'::fixture',sources=sources,type='SHARED_LIBRARY',artifacts=[dict(path='lib/'+name+'.fixture')])))
@@ -839,13 +850,22 @@ class HostSourceTests(unittest.TestCase):
             self.assertEqual(1,expected_exit);(where/'stdout.log').write_bytes(b'Allowed options\n')
         if where.name=='discovery':
             ui=self.host_flags['WITH_QT_UI']
-            (where/'stdout.log').write_bytes(b'LibreCAD v3 (synthetic)\nS.\n  A\n  B\n'+(b'UI.\n  Unexecuted\n' if ui else b''))
+            names=sorted(test.split('.')[1] for test in runner.TGA_TEST_IDS)
+            if getattr(self,'omit_tga',False):names.pop(0)
+            listing='LibreCAD v3 (synthetic)\nCliTgaTest.\n'+''.join('  '+name+'\n' for name in names)+'S.\n  A\n  B\n'+('UI.\n  Unexecuted\n' if ui else '')
+            (where/'stdout.log').write_text(listing)
             suites=[dict(name='S',tests=2,testsuite=[dict(name=n,file=str(inventory.REPO_ROOT/'unittest/lckernel/math/code.h'),line=1) for n in ('A','B')])]
+            suites.append(dict(name='CliTgaTest',tests=len(names),testsuite=[dict(name=n,file=str(inventory.REPO_ROOT/runner.TGA_TEST_SOURCE),line=1) for n in names]))
             if ui:suites.append(dict(name='UI',tests=1,testsuite=[dict(name='Unexecuted',file=str(inventory.REPO_ROOT/'unittest/ui/testtoolbar.cpp'),line=1)]))
-            (where/'compiled-tests.json').write_text(json.dumps(dict(tests=3 if ui else 2,testsuites=suites)))
+            (where/'compiled-tests.json').write_text(json.dumps(dict(tests=2+len(names)+(1 if ui else 0),testsuites=suites)))
         if where.name=='non-widget-tests':
-            (where/'tests.xml').write_text('<testsuites tests="2" failures="0" disabled="0" errors="0"><testsuite name="S" tests="2" failures="0" disabled="0" errors="0" skipped="0">'+''.join(
-                '<testcase name="'+n+'" classname="S" status="run" result="completed"/>' for n in ('A','B'))+'</testsuite></testsuites>')
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS)
+            root=ET.Element('testsuites',tests=str(len(ids)),failures='0',disabled='0',errors='0')
+            for group in sorted({i.split('.')[0] for i in ids}):
+                names=[i.split('.')[1] for i in ids if i.startswith(group+'.')]
+                suite=ET.SubElement(root,'testsuite',name=group,tests=str(len(names)),failures='0',disabled='0',errors='0',skipped='0')
+                for n in names:ET.SubElement(suite,'testcase',name=n,classname=group,status='run',result='completed')
+            ET.ElementTree(root).write(where/'tests.xml')
         if where.name=='install':
             build=Path(command[2]);prefix=Path(command[command.index('--prefix')+1]);files=[]
             for name,target in runner.source_targets(build).items():
@@ -872,6 +892,10 @@ class HostSourceTests(unittest.TestCase):
         with patch.object(runner,'run_command',side_effect=self.command):
             return runner.build_host_source(self.args)
 
+    def test_host_rejects_compiled_out_tga_registration(self):
+        self.omit_tga=True
+        with self.assertRaisesRegex(ValueError,'Required TGA tests missing'):self.execute()
+
     def test_all_eight_host_modes_build_actual_hosts_and_keep_test_selection(self):
         for profile in runner.HOST_PROFILES:
             for tests in ('ON','OFF'):
@@ -882,7 +906,7 @@ class HostSourceTests(unittest.TestCase):
                         directory=self.execute()
                     record=json.loads((directory/'host-build.json').read_text())
                     self.assertFalse(record['phase_or_platform_accepted']);self.assertFalse(record['runtime_graphics_executed'])
-                    self.assertEqual(['S.A','S.B'] if tests=='ON' else [],record['executed_non_widget_ids'])
+                    self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS) if tests=='ON' else [],record['executed_non_widget_ids'])
                     self.assertEqual(['UI.Unexecuted'] if tests=='ON' else [],record['unexecuted_widget_ids'])
                     for name in ('lcui_objects','lcui_bindings_objects','lcui_widgets_objects'):self.assertIn(name,record['artifacts_sha256'])
                     self.assertEqual(1200,record['profile_budget_seconds'])
@@ -1176,6 +1200,13 @@ class LibraryMatrixTests(unittest.TestCase):
     def json_edit(self,path,change):
         value=json.loads(path.read_text());change(value);path.write_text(json.dumps(value))
 
+    def test_library_profile_rejects_missing_owned_tga_source(self):
+        runner.library_profile_graph(self.build,self.flags)
+        target=self.build/'.cmake/api/v1/reply/lcunittest.json'
+        self.json_edit(target,lambda value:value.update(sources=[s for s in value['sources'] if s.get('path')!=runner.TGA_TEST_SOURCE]))
+        with self.assertRaisesRegex(ValueError,'TGA test-source membership'):
+            runner.library_profile_graph(self.build,self.flags)
+
     def test_each_library_profile_owns_one_build_epoch_across_all_stages(self):
         epochs=[1700000000+i for i in range(len(runner.LIBRARY_PROFILES))]
         with patch.dict(os.environ,SOURCE_DATE_EPOCH='poison'),patch.object(runner.time,'time',side_effect=epochs), \
@@ -1317,7 +1348,8 @@ class LibraryMatrixTests(unittest.TestCase):
                 path=tree/'python-runtime-inventory.txt';path.write_text(path.read_text().replace('3.12.10','3.12.11'))
         if where.parent.name in runner.LIBRARY_PROFILES and where.name in ('cpu-discovery','cpu-tests'):
             legacy,_,python=runner.LIBRARY_PROFILES[where.parent.name]
-            ids=['S.A','S.B']
+            ids=['S.A','S.B']+sorted(runner.TGA_TEST_IDS)
+            if getattr(self,'omit_tga',False):ids.remove(sorted(runner.TGA_TEST_IDS)[0])
             if python and not getattr(self,'omit_python',False):
                 ids+=['PythonRuntime.IsolatedProviderIgnoresAmbientPaths','PythonRuntime.RuntimeConfigurationIsValidatedInFreshProcesses']
                 if getattr(self,'omit_probe',False):ids.pop()
@@ -1341,13 +1373,17 @@ class LibraryMatrixTests(unittest.TestCase):
         with patch.object(runner,'rhi_selection',return_value=self.selected),patch.object(runner,'run_command',side_effect=self.command):
             return runner.build_rhi_source(self.args)
 
+    def test_library_rejects_compiled_out_tga_registration(self):
+        self.omit_tga=True
+        with self.assertRaisesRegex(ValueError,'Required TGA tests missing'):self.execute()
+
     def test_all_four_modes_keep_identical_complete_cpu_ids_and_separate_claims(self):
         self.args.case_cmake_option=['dual:CMAKE_TOOLCHAIN_FILE=/sdk/dual']
         directory=self.execute();record=json.loads((directory/'source-build.json').read_text())
         self.assertEqual(list(runner.LIBRARY_PROFILES),[r['profile'] for r in record['library_matrix']])
         self.assertEqual(78,len(self.commands))
         for r in record['library_matrix']:
-            self.assertEqual(['S.A','S.B'],r['base_cpu_ids']);self.assertIs(r['phase_or_platform_accepted'],False)
+            self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS),r['base_cpu_ids']);self.assertIs(r['phase_or_platform_accepted'],False)
             self.assertEqual(2 if r['options']['WITH_PYTHONSCRIPT'] else 0,len(r['python_ids']))
             self.assertEqual(sorted(runner.LEGACY_TEST_IDS) if r['options']['WITH_LEGACY_OPENGL_RENDERER'] else [],r['backend_ids'])
             self.assertEqual(set(r['base_cpu_ids'])|set(r['python_ids'])|set(r['backend_ids']),set(r['cpu_ids']))
@@ -1631,6 +1667,29 @@ class SourceCheckGraphTests(unittest.TestCase):
             'lcunittest':('17',['<Eigen/Dense>','<gtest/gtest.h>'])}
         self.assertEqual({name:dict(target=name+'::fixture',standard=standard,headers=headers,private=True)
             for name,(standard,headers) in expected.items()},graph['private_pch'])
+
+    def test_tga_tests_require_all_ids_and_their_owned_source(self):
+        source=(inventory.REPO_ROOT/runner.TGA_TEST_SOURCE).read_text()
+        actual={suite+'.'+name for suite,name in re.findall(r'^TEST\((\w+),\s*(\w+)\)',source,re.M)}
+        self.assertEqual(runner.TGA_TEST_IDS,actual)
+        origins={test:dict(path=runner.TGA_TEST_SOURCE) for test in actual}
+        runner.require_tga_tests(actual,origins)
+        for missing in actual:
+            with self.subTest(missing=missing),self.assertRaisesRegex(ValueError,'TGA tests missing'):
+                runner.require_tga_tests(actual-{missing},origins)
+        bad=dict(origins);bad[next(iter(actual))]=dict(path='unittest/foreign.cpp')
+        with self.assertRaisesRegex(ValueError,'source origin'):runner.require_tga_tests(actual,bad)
+        path=self.reply/'lcunittest.json';original=json.loads(path.read_text())
+        for change in ('missing','foreign','no-group','bad-group','duplicate'):
+            target=copy.deepcopy(original);sources=target['sources']
+            item=next(s for s in sources if s.get('path')==runner.TGA_TEST_SOURCE)
+            if change=='missing':sources.remove(item)
+            elif change=='foreign':item['path']='foreign/'+runner.TGA_TEST_SOURCE
+            elif change=='no-group':item.pop('compileGroupIndex')
+            elif change=='bad-group':item['compileGroupIndex']=False
+            else:sources.append(copy.deepcopy(item))
+            path.write_text(json.dumps(target))
+            with self.subTest(change=change),self.assertRaisesRegex(ValueError,'TGA test source missing'):self.check()
 
     def test_private_pch_requires_exact_ordered_headers_in_every_target_group(self):
         mutations=(lambda d:d.update(type='OBJECT_LIBRARY'),lambda d:d.update(compileGroups=[]),

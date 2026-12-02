@@ -58,6 +58,45 @@ FreeType binary IDs to unavailable combinations. Seed the last validated zlib
 1.3.2 recipe revision for graph generation; retain each profile's complete
 generated lock, strict graph validation and binary-only installation.
 
+### Provisional legacy CLI TGA safety — 2026-12-01
+
+An e980861-based R4.1 preparation slice retains the existing 24-bit
+bottom-left BGR TGA output and Lua/Python dispatch. It validates positive
+16-bit TGA dimensions and checked buffer sizes, rejects failed GL readback,
+and propagates output open, short-write, flush and close errors. Readback uses
+tight rows and restores the read buffer, pack alignment/row/skip settings and
+pixel-pack buffer even on setup/read failure. Only the known GLEW extension-probe
+`GL_INVALID_ENUM` is cleared immediately after initialization; other pending GL
+errors cause explicit failure. This does not select a new AA/blend policy.
+
+The prior `e980861d` source cohort passed all 60 profiles plus the protocol
+and aggregate jobs on five platforms in run `46752832502`, across four attempts
+after ARM runner-queue cancellations. Its evidence does not qualify this change.
+
+CMake resource-path normalization had removed directory separators even though
+legacy rendering appends shader and font names directly. Restore the separators
+after normalization; a portable CMake regression executes the actual generation
+block with paths containing spaces and rejects the former behavior. The existing
+source-runner now requires all four TGA CPU tests and their owned compiled source
+in every test-enabled source, library and host profile, including host origin
+checks; compiled-out IDs, missing/foreign/duplicate/non-C++ sources and wrong
+origins are rejected. The new native OpenGL pack-state test is opt-in under
+`WITH_RENDERING_UNITTESTS` and is not covered by current source CI.
+
+Linux ARM64 Xvfb passed four writer tests and one native GL guard/state/failure
+test. The actual Lua CLI generated valid 1x2, 3x2 and 5x2 TGA files and rejected
+invalid dimensions, a missing output directory and `/dev/full`. A Mac ARM64
+host source/install profile passed 434 non-widget tests including the four TGA
+tests; a fresh Mac source/Metal run passed 339 CPU and 28 RHI tests. The source
+protocol suite passed 135 tests and the full scripts passed 888 with 12 expected
+Mac skips; Mac writer ASan/UBSan passed with leak detection unavailable. Evidence
+is retained under `build/renderer-evidence/r24-ordered-coverage-20261201/legacy-cli-tga/`.
+Independent review found no remaining concrete defect. The existing output-type
+selection bug, deployable resource locations, Windows/MSVC and Mac graphical CLI
+runtime remain unqualified. Fresh five-platform source CI is required; legacy
+remains default and all hardware, widget, package, D1–D6, phase and release gates
+stay open. This does not claim R4 QRhi CLI integration or general AA acceptance.
+
 ### Previous PR #453 correction boundary — 2026-10-29
 
 On 2026-10-29 the owner requested a compact modular/API refinement. The
@@ -4069,6 +4108,7 @@ the moving documentation is not a version-14 provider pin.
 
 | Date | State | Scope and next action |
 |---|---|---|
+| 2026-12-01 | Provisional legacy CLI TGA safety; review complete | Tight bottom-left BGR readback preserves GL pack/PBO/read-buffer state, validates TGA dimensions and propagates write failures; generated legacy shader/font paths retain their required separators. Four mandatory source-bound TGA CPU tests and source/host/library negative checks are added; the native GL test is opt-in and absent from current source CI. Linux ARM64 Xvfb CLI odd-size exports and dimension/open/write failures pass; Mac ARM64 CLI source/install passes 434 non-widget tests, and Mac source/Metal passes 339 CPU/28 RHI. The 135 source-protocol and 888 full script tests pass (12 expected Mac skips); Mac writer ASan/UBSan passes without leak support. Evidence: `build/renderer-evidence/r24-ordered-coverage-20261201/legacy-cli-tga/`. Windows/MSVC and Mac graphical CLI runtime, installed resource deployment, all phase/hardware/package/release gates and fresh five-platform source CI remain open; legacy remains default. Full, worktree and actual-base 9162c853 plan checks and 31 checker regressions pass; no worktree paths are unmapped. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-12-01 | R2.4 ordered solid coverage locally validated | Ordered Frame ranges and a checked bridge feed non-antialiased solid prepared geometry to QRhi, with one stencil coverage domain per command. Mac ARM64 Metal and Linux ARM64 software Vulkan each pass335 CPU and28 RHI tests, including mixed ranges, translucent order, real stroke/fill preparation, holes, stencil recycling and recovery. The strict Vulkan source runner verifies20 layer instances/devices, synchronization enabled and zero errors;882 local script tests pass with12 expected Mac skips. The `7c4f226f` Windows source jobs fail on unavailable Boost and FreeType binaries after zlib drift; the previous zlib recipe resolves all22 Windows graphs through the unchanged binary-only validator, with130 source-script tests passing. Preserve the initial failures and corrected local results in `build/renderer-evidence/r24-ordered-coverage-20261201/`. Antialiasing, gradients, hatch-mask intersection, widget integration and cross-device error certification remain open. Fresh five-platform source verification is required; hardware and phase gates are not promoted. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-10-29 | Modular/API refinement locally validated | Consolidate target teardown, report the full texture interval, return owned recorder snapshots from temporaries, and carry Region certificates and work into preparation. The `cf77a989` baseline passed all60 source profiles after one unchanged-budget Intel retry; its proof does not qualify the new candidate. Fresh Mac ARM64 passes556 CPU/Python/persistence IDs,22 Metal IDs and874 scripts (12 expected skips); standalone C++14 sanitizers reproduce the old recorder use-after-free and pass the new code. Evidence: `build/renderer-evidence/pr453-ten-fixes-20261028.55Ne2l/local-modular-refinement/` and `local-recorder-accessors/`. Run final plan checks and a fresh all60-profile source cohort. Keep legacy default, existing assertions/budgets and all gates; upstream reconciliation remains separate. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-10-28 | Approved ARM source route and bounded Windows scheduling | Owner explicitly authorizes the distinct ARM virtual Metal R1 source route. Require actual ARM Metal plus selected-ID-matched AppleParavirtGPU/type1/nonzero uint64 identity; retain every Intel/default/contradictory-host assertion and all hardware templates. Only the exact new source/offscreen tuple is additive; R2–R7, widgets and packages reject it. Diagnose bb3707's two Windows initial-source300s timeouts as VS project serialization; library lanes use Ninja with the Conan-selected MSVC194/x64 environment, while host lanes retain Visual Studio. Admit only the exact owned Ninja/MSVC PCH filename; every target/test and300/1200 limits remain. Frozen Mac554 CPU/Python/persistence +22 Metal and874 scripts complete (12 expected Mac skips);191 configurations/252 requirements, focused rejection/activation/cache tests and generation-only Conan/CMake probes pass. Evidence: build/renderer-evidence/pr453-ten-fixes-20261028.55Ne2l/local-arm-ninja-final/ and hosted/windows-ninja-*-generation/. Retain bb3707's57-success/5-failure cohort as unqualified; fresh exact-SHA all60 CI and final maintenance remain required. Legacy default, all acceptance gates and separate upstream reconciliation remain. Exemption: .gitignore retains the merged generated build-r1 exclusion and two hand-maintained renderer CMake inclusions. |

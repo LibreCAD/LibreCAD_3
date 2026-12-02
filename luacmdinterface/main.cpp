@@ -16,7 +16,9 @@
 #include <GLFW/glfw3.h>
 
 #include "dispatch.h"
+#include "glreadback.h"
 #include "moduleinventory.h"
+#include "tga.h"
 
 #ifdef LC_WITH_PYTHONSCRIPT
 #include <lcpython.h>
@@ -88,7 +90,6 @@ int main(int argc, char** argv) {
     std::string fIn;
     std::string fOut = DEFAULT_OUT_FILENAME;
     std::string fType;
-    readBuffer = new std::string;
 
     // Read CMD options
     po::options_description desc("Allowed options");
@@ -104,14 +105,6 @@ int main(int argc, char** argv) {
     po::store(po::parse_command_line(argc, argv, desc), vm);
     po::notify(vm);
 
-    if (width < 0) {
-        std::cerr << "Width must be > 0" << std::endl;
-    }
-
-    if (height < 0) {
-        std::cerr << "Height must be > 0" << std::endl;
-    }
-
     if (vm.count("help") != 0u) {
 #ifdef _WIN32
         if (!writeRendererModuleInventory()) {
@@ -123,11 +116,18 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    std::size_t pixelBytes=0;
+    if (!lc::cli::tgaByteCount(width,height,pixelBytes)) {
+        std::cerr << "Invalid TGA image dimensions" << std::endl;
+        return 1;
+    }
+
     if (fIn.empty()) {
         std::cerr << "Input filename cannot be empty" << std::endl;
         std::cout << desc << "\n";
         return 1;
     }
+    readBuffer = new std::string;
 
     // Create Librecad document
     auto _storageManager = std::make_shared<lc::storage::StorageManagerImpl>();
@@ -176,6 +176,16 @@ int main(int argc, char** argv) {
     if (err != GLEW_OK) {
         LOG_ERROR << "GLEW Error: " << glewGetErrorString(err) << std::endl;
         exit(1);
+    }
+    // GLEW may leave GL_INVALID_ENUM after probing extensions in a core
+    // context. Clear that known probe error here, before painter work; do not
+    // discard unrelated initialization or later rendering errors.
+    if (!lc::cli::clearGlewProbeError()) {
+        LOG_ERROR << "Unexpected OpenGL error after GLEW initialization";
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        delete readBuffer;
+        return 1;
     }
     if (!GLEW_VERSION_2_1) {
         LOG_ERROR << "OpenGL version 2.1 is not available" << std::endl;
@@ -269,18 +279,22 @@ int main(int argc, char** argv) {
 
     glfwSwapBuffers(window);
 
-    FILE* out = fopen(fOut.c_str(), "wb");
-    char* pixel_data = new char[3*width*height];
-    short TGAhead[] = { 0, 2, 0, 0, 0, 0, static_cast<short>(width), static_cast<short>(height), 24 };
-
-    glReadBuffer(GL_FRONT);
-    glReadPixels(0, 0, width, height, GL_BGR, GL_UNSIGNED_BYTE, pixel_data);
-
-    fwrite(&TGAhead,sizeof(TGAhead),1,out);
-    fwrite(pixel_data, 3*width*height, 1, out);
-    fclose(out);
-
-    delete[] pixel_data;
+    int result=0;
+    try {
+        std::vector<std::uint8_t> pixels(pixelBytes);
+        if (!lc::cli::readTightBgr(width,height,pixels.data())) {
+            std::cerr << "Could not read the OpenGL framebuffer" << std::endl;
+            result=1;
+        } else {
+            std::ofstream out(fOut,std::ios::binary);
+            if (!out || !lc::cli::writeTga(out,width,height,pixels)) result=1;
+            if (out.is_open()) { out.close(); if (!out) result=1; }
+            if (result) std::cerr << "Could not write TGA output: " << fOut << std::endl;
+        }
+    } catch (const std::exception& error) {
+        std::cerr << "Could not produce TGA output: " << error.what() << std::endl;
+        result=1;
+    }
 
     // Phase 6 PR-6.1 — was `LuaCustomEntityManager::getInstance().removePlugins()`.
     // In luacmdinterface this call happened at process exit (single-shot
@@ -293,5 +307,5 @@ int main(int argc, char** argv) {
 
     delete lcPainter;
     delete readBuffer;
-    return 0;
+    return result;
 }

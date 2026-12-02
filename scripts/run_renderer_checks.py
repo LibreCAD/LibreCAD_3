@@ -605,6 +605,28 @@ SOURCE_PRIVATE_PCH={
     'lcluascript':(None,('<Eigen/Dense>','<kaguya/kaguya.hpp>')),
     'lcunittest':('17',('<Eigen/Dense>','<gtest/gtest.h>'))}
 
+TGA_TEST_SOURCE='unittest/luacmdinterface/tga_test.cpp'
+TGA_TEST_IDS={'CliTgaTest.OddWidthsHaveTightBottomLeftBgrRowsAndExplicitHeader',
+              'CliTgaTest.DimensionsAndPayloadAreValidatedBeforeWriting',
+              'CliTgaTest.DimensionsAreEncodedInLittleEndian',
+              'CliTgaTest.ShortHeaderPayloadAndFlushFailuresPropagate'}
+
+def require_tga_tests(discovered,origins=None):
+    if not TGA_TEST_IDS<=set(discovered):raise ValueError('Required TGA tests missing')
+    if origins is not None and any(origins.get(test,{}).get('path')!=TGA_TEST_SOURCE for test in TGA_TEST_IDS):
+        raise ValueError('Required TGA test source origin mismatch')
+
+def owns_tga_source(target):
+    matches=[]
+    for source in target.get('sources',[]):
+        if not isinstance(source,dict) or not isinstance(source.get('path'),str):continue
+        path=Path(source['path']);path=path if path.is_absolute() else inventory.REPO_ROOT/path
+        if path.resolve()==(inventory.REPO_ROOT/TGA_TEST_SOURCE).resolve():matches.append(source)
+    if len(matches)!=1:return False
+    index=matches[0].get('compileGroupIndex');groups=target.get('compileGroups',[])
+    return (type(index) is int and isinstance(groups,list) and 0<=index<len(groups) and
+            isinstance(groups[index],dict) and groups[index].get('language')=='CXX')
+
 
 def source_check_graph(build):
     """Bind the one source-check build to its four explicit graph dependencies."""
@@ -619,8 +641,11 @@ def source_check_graph(build):
             len(ids)!=len(edges) or any(not isinstance(value,str) or not value for value in ids) or
             len(ids)!=len(set(ids)) or not set(required.values())<=set(ids)):
         raise ValueError('Missing/changed source checks aggregate or required dependencies')
+    private_pch=source_private_pch_graph(targets)
+    if not owns_tga_source(targets['lcunittest']):
+        raise ValueError('Required TGA test source missing')
     return dict(target=target['id'],required_targets=required,dependency_ids=sorted(ids),
-                private_pch=source_private_pch_graph(targets))
+                private_pch=private_pch)
 
 
 def source_private_pch_graph(targets,tests=True):
@@ -746,6 +771,8 @@ def library_profile_graph(build,flags,hosts=False):
             raise ValueError('Python test-source membership mismatch: '+name)
     if any(p.endswith('lcviewernoqt/fontbooktest.cpp') for p in sources('lcunittest'))!=(flags['WITH_LEGACY_OPENGL_RENDERER'] and flags['WITH_UNITTESTS']):
         raise ValueError('Legacy test-source membership mismatch: fontbooktest.cpp')
+    if owns_tga_source(targets.get('lcunittest',{}))!=flags['WITH_UNITTESTS']:
+        raise ValueError('TGA test-source membership mismatch')
     if any(p.endswith('scripting/luapersistence_test.cpp') for p in sources('lcunittest'))!=(flags['WITH_PYTHONSCRIPT'] and flags['WITH_PERSISTENCE'] and flags['WITH_UNITTESTS']):
         raise ValueError('Lua persistence test-source membership mismatch')
     if hosts:
@@ -919,7 +946,7 @@ def build_library_matrix(args,selected,sdk,parent,tests=True,inputs=None):
         app=build/'bin'/('lcunittest'+('.exe' if sys.platform=='win32' else ''));binary=sha256(app.read_bytes())
         step([str(app),'--gtest_list_tests'],'cpu-discovery')
         listing=re.sub(br'^LibreCAD v[^\r\n]+\r?\n',b'',(directory/'cpu-discovery/stdout.log').read_bytes(),count=1)
-        found=gtest_discovery(listing);xml=directory/'cpu-tests/tests.xml'
+        found=gtest_discovery(listing);require_tga_tests(found);xml=directory/'cpu-tests/tests.xml'
         step([str(app),'--gtest_output=xml:'+str(xml)],'cpu-tests');gtest_results(xml.read_bytes(),found)
         backend_ids=LEGACY_TEST_IDS if legacy else set()
         if (set(found)&LEGACY_TEST_IDS)!=backend_ids:raise ValueError('Library profile omitted or leaked legacy tests')
@@ -1213,6 +1240,7 @@ def build_host_source(args):
         listing=re.sub(br'^LibreCAD v[^\r\n]+\r?\n',b'',(where/'stdout.log').read_bytes(),count=1)
         discovered=gtest_discovery(listing)
         selection=host_test_selection(inventory._bounded_bytes(where/'compiled-tests.json',8*1024*1024),discovered,inputs)
+        require_tga_tests(discovered,selection['origins'])
         if not ui and selection['widget_ids']:raise ValueError('CLI-only build contains widget test registrations')
         where=step([str(app('lcunittest')),'--gtest_filter='+':'.join(selection['required_ids']),
             '--gtest_output=xml:'+str(directory/'non-widget-tests/tests.xml')],'non-widget-tests')
@@ -1357,7 +1385,7 @@ def build_rhi_source(args):
     # or individual tests. Every discovered test must execute without a skip.
     listing=(directory/'cpu-discovery/stdout.log').read_bytes()
     listing=re.sub(br'^LibreCAD v[^\r\n]+\r?\n',b'',listing,count=1)
-    discovered=gtest_discovery(listing);xml=directory/'cpu-tests/tests.xml'
+    discovered=gtest_discovery(listing);require_tga_tests(discovered);xml=directory/'cpu-tests/tests.xml'
     step([str(executable),'--gtest_output=xml:'+str(xml)],'cpu-tests')
     tests=gtest_results(xml.read_bytes(),discovered)
     if libraries and discovered!=libraries[0]['cpu_ids']:

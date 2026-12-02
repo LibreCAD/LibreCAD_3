@@ -122,6 +122,7 @@ lckernel/primitive/dimlineartest.cpp
 lckernel/geometry/comparecoordinate.cpp
 lckernel/operations/layerops.cpp
 luacmdinterface/dispatch_test.cpp
+luacmdinterface/tga_test.cpp
 lckernel/logger/loggertest.cpp
 scripting/luapackagepath_test.cpp
 )
@@ -323,6 +324,7 @@ if(WITH_RENDERING_UNITTESTS)
     set(src
         ${src}
         rendering/renderingtest.cpp
+        luacmdinterface/glreadback_test.cpp
     )
 endif()
 

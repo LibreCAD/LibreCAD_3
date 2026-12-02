@@ -245,6 +245,10 @@ if(WITH_LEGACY_OPENGL_RENDERER)
     # Forward slashes keep generated C++ literals valid on Windows too.
     file(TO_CMAKE_PATH "${SHADER_PATH}" SHADER_PATH)
     file(TO_CMAKE_PATH "${FONT_PATH}" FONT_PATH)
+    # Renderer appends resource names directly; CMake path normalization strips
+    # the trailing slash, so restore it after conversion on every platform.
+    string(APPEND SHADER_PATH "/")
+    string(APPEND FONT_PATH "/")
     configure_file(painters/opengl/resources/res.cpp.in
         "${CMAKE_CURRENT_BINARY_DIR}/legacy-res.cpp")
     add_library(lcviewer_opengl SHARED ${legacy_srcs} ${legacy_hdrs}

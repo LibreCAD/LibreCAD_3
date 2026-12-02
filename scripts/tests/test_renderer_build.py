@@ -226,6 +226,42 @@ class RendererBuildOptionsTests(unittest.TestCase):
         self.assertIn('createCairoImagePainter', cpu)
         self.assertIn('createOpenGLPainter', legacy)
 
+    def test_generated_legacy_resource_directories_resolve_files(self):
+        # Execute the actual CMake generation block, including normalization;
+        # the pre-fix block loses both separators and cannot open either file.
+        cmake=shutil.which('cmake');self.assertIsNotNone(cmake)
+        text=(ROOT/'lcviewernoqt/CMakeLists.txt').read_text()
+        start=text.index('    set(SHADER_PATH "${CMAKE_CURRENT_SOURCE_DIR}/painters/opengl/resources/shaders/")')
+        end=text.index('    add_library(lcviewer_opengl',start)
+        block=text[start:end]
+        with tempfile.TemporaryDirectory(prefix='legacy-resources-') as tmp:
+            root=Path(tmp);source=root/'source with spaces';build=root/'build with spaces';build.mkdir()
+            resources=source/'painters/opengl/resources';shaders=resources/'shaders';fonts=resources/'fonts'
+            shaders.mkdir(parents=True);fonts.mkdir()
+            (shaders/'basic_shader.shader').write_bytes(b'shader')
+            (fonts/'ABeeZee-Regular.otf').write_bytes(b'font')
+            shutil.copyfile(ROOT/'lcviewernoqt/painters/opengl/resources/res.cpp.in',resources/'res.cpp.in')
+            driver=root/'resources.cmake'
+            def generate(fragment):
+                driver.write_text('cmake_minimum_required(VERSION 3.28)\n'
+                    'set(CMAKE_CURRENT_SOURCE_DIR "'+source.as_posix()+'")\n'
+                    'set(CMAKE_CURRENT_BINARY_DIR "'+build.as_posix()+'")\n'+fragment,encoding='utf-8')
+                result=subprocess.run([cmake,'-P',str(driver)],cwd=source,capture_output=True,text=True,timeout=30)
+                self.assertEqual(0,result.returncode,result.stdout+result.stderr)
+                generated=(build/'legacy-res.cpp').read_text()
+                import re
+                matches=dict(re.findall(r'const char\* (SHADER_PATH|FONT_PATH) = "([^"]*)";',generated))
+                self.assertEqual({'SHADER_PATH','FONT_PATH'},set(matches))
+                return matches
+            paths=generate(block)
+            self.assertEqual(b'shader',Path(paths['SHADER_PATH']+'basic_shader.shader').read_bytes())
+            self.assertEqual(b'font',Path(paths['FONT_PATH']+'ABeeZee-Regular.otf').read_bytes())
+            old=block.replace('    string(APPEND SHADER_PATH "/")\n','').replace('    string(APPEND FONT_PATH "/")\n','')
+            self.assertNotEqual(block,old)
+            previous=generate(old)
+            self.assertFalse(Path(previous['SHADER_PATH']+'basic_shader.shader').exists())
+            self.assertFalse(Path(previous['FONT_PATH']+'ABeeZee-Regular.otf').exists())
+
     def test_direct_legacy_consumers_link_native_apis_explicitly(self):
         for source in ('lcUI/CMakeLists.txt', 'luacmdinterface/CMakeLists.txt', 'unittest/CMakeLists.txt'):
             with self.subTest(source=source):
