@@ -11,10 +11,10 @@ namespace lc { namespace cli {
 inline bool tgaByteCount(int width, int height, std::size_t& bytes) {
     if (width <= 0 || height <= 0 || width > 65535 || height > 65535) return false;
     const auto w = std::size_t(width), h = std::size_t(height);
-    if (w > std::numeric_limits<std::size_t>::max()/3 ||
-        h > std::numeric_limits<std::size_t>::max()/(w*3)) return false;
+    if (w > (std::numeric_limits<std::size_t>::max)()/3 ||
+        h > (std::numeric_limits<std::size_t>::max)()/(w*3)) return false;
     const auto count = w*3*h;
-    if (count > std::size_t(std::numeric_limits<std::streamsize>::max())) return false;
+    if (count > std::size_t((std::numeric_limits<std::streamsize>::max)())) return false;
     bytes = count;
     return true;
 }

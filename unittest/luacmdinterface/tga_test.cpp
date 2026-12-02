@@ -1,10 +1,19 @@
 #include <gtest/gtest.h>
-#include "luacmdinterface/tga.h"
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <limits>
+#include <ostream>
 #include <sstream>
 #include <streambuf>
 #include <vector>
+// Windows headers may expose the function-like max macro before this header.
+#ifdef max
+#undef max
+#endif
+#define max(a,b) windows_max_macro_must_not_expand(a,b)
+#include "luacmdinterface/tga.h"
+#undef max
 
 namespace {
 class LimitedBuffer : public std::streambuf {
