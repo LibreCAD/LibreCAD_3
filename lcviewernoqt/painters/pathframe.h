@@ -5,8 +5,8 @@ namespace lc { namespace viewer { namespace render {
 struct PreparedStroke;
 struct PreparedFill;
 
-// Builds ordered solid commands, each as one coverage union. Unsupported
-// antialiasing and gradients fail rather than being silently discarded.
+// Builds ordered fills/strokes as one coverage domain per command. Unsupported
+// antialiasing fails rather than being silently discarded.
 // Cross-device certification of the position-error reserve remains open.
 class PreparedFrameBuilder {
 public:

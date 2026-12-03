@@ -50,7 +50,7 @@ if(NOT APPLE)
     target_include_directories(lcrenderer_rhi PRIVATE "${LC_RHI_VULKAN_INCLUDE_DIR}")
 endif()
 qt_add_shaders(lcrenderer_rhi lc_rhi_shaders PREFIX "/librecad/rhi" BASE shaders
-    NOGLSL NOHLSL MSL 12 FILES shaders/triangles.vert shaders/triangles.frag)
+    NOGLSL NOHLSL MSL 12 FILES shaders/triangles.vert shaders/triangles.frag shaders/triangles_straight.frag)
 
 if(WITH_RENDERER_TESTS)
     find_package(GTest REQUIRED)
@@ -70,11 +70,13 @@ if(WITH_RENDERER_TESTS)
     set(_rhi_inputs CMakeLists.txt lcviewernoqt/CMakeLists.txt
         lcviewernoqt/cmake/RendererOptions.cmake lcviewernoqt/painters/renderframe.cpp
         lcviewernoqt/painters/renderframe.h lcviewernoqt/painters/pathfill.cpp lcviewernoqt/painters/pathframe.cpp lcviewernoqt/painters/pathframe.h
+        lcviewernoqt/painters/pathgradient.cpp lcviewernoqt/painters/pathgradient.h
         lcviewernoqt/painters/pathgeometry.cpp lcviewernoqt/painters/pathgeometry.h
         lcviewernoqt/painters/pathnumeric_p.h lcviewernoqt/painters/pathrecorder.cpp
         lcviewernoqt/painters/pathrecorder.h lcviewernoqt/painters/pathstroke.cpp lcrenderer/rhi/CMakeLists.txt
         lcrenderer/rhi/renderer.cpp lcrenderer/rhi/renderer.h lcrenderer/rhi/shader_p.h lcrenderer/rhi/device_p.h
         lcrenderer/rhi/shaders/triangles.vert lcrenderer/rhi/shaders/triangles.frag
+        lcrenderer/rhi/shaders/triangles_straight.frag
         lcrenderer/rhi/tests/buildtest.cpp lcrenderer/rhi/tests/faults_p.h lcrenderer/rhi/tests/headercheck.cpp
         lcrenderer/rhi/tests/provenance.h lcrenderer/rhi/tests/build.json.in
         lcrenderer/rhi/spike/cmake/LegacyQtMacSdk.cmake)

@@ -432,6 +432,22 @@ TEST_F(RenderBuildTest, RecordedFillAndStrokePreserveHoleAndOrder) {
     pixel(second, 0, 0, {{0,0,0,0}});
     pixel(first, 4, 8, {{64,0,128,191}}); // The previous snapshot remains owned.
 }
+TEST_F(RenderBuildTest, GradientFillUsesStraightAlphaInterpolation) {
+    using namespace lc::viewer::render;
+    PathRecorder recorder;recorder.antialias(false);recorder.rectangle({1,1},14,6);recorder.fill();
+    LinearGradient gradient;gradient.start={0,0};gradient.end={16,0};
+    gradient.stops={{0,{{1,0,0,0}}},{1,{{0,0,1,1}}}};
+    PreparedFrameBuilder builder(16,8,{{0,0,0,0}});
+    builder.append(prepareFill(recorder.commands()[0],FillRule::EvenOdd,{},&gradient));
+    const auto frame=std::move(builder).finish();
+    ASSERT_EQ(1u,frame.draws.size());
+    EXPECT_EQ(Coverage::PartitionedUnion,frame.draws[0].coverage);
+    EXPECT_EQ(ColorEncoding::Straight,frame.draws[0].colorEncoding);
+    const auto result=renderer->render(frame);
+    ASSERT_EQ(1u,result.drawCount);
+    pixel(result,4,4,{{52,0,20,72}});
+    pixel(result,8,4,{{64,0,72,136}});
+}
 TEST_F(RenderBuildTest, OrderedCoverageAllowsMixedIndexedAndNonIndexedRanges) {
     Frame f; f.width = f.height = 16; f.clear = {{0, 0, 0, 0}};
     f.vertices = {{1,1,0,.5f,0,.5f}, {15,1,0,.5f,0,.5f}, {15,15,0,.5f,0,.5f}, {1,15,0,.5f,0,.5f},
@@ -556,6 +572,7 @@ TEST(RenderContractTest, MissingOrChangedInput) {
 TEST(RenderShaderTest, EmbeddedVariantsAndRegistration) {
     EXPECT_NO_THROW(lc::rhi::detail::checkedShader(vertexBytes(), QShader::VertexStage));
     EXPECT_NO_THROW(lc::rhi::detail::resourceShader(":/librecad/rhi/triangles.frag.qsb", QShader::FragmentStage));
+    EXPECT_NO_THROW(lc::rhi::detail::resourceShader(":/librecad/rhi/triangles_straight.frag.qsb", QShader::FragmentStage));
 }
 TEST(RenderShaderTest, MissingAndCorrupt) {
     EXPECT_THROW(lc::rhi::detail::resourceShader(":/librecad/rhi/missing.qsb", QShader::VertexStage), std::runtime_error);

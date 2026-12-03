@@ -10,19 +10,25 @@ constexpr int MaxFrameDimension = 16384;
 constexpr std::uint64_t MaxFramePixels = 1u << 24;
 constexpr std::size_t MaxFrameElements = 1u << 20;
 // Private prepared-drawing boundary. Model/path preparation remains CPU-only.
-// Vertices use target pixel coordinates and premultiplied SDR RGBA, not CAD doubles.
+// Vertices use target pixel coordinates and SDR RGBA, not CAD doubles.
 struct Vertex { float x, y, r, g, b, a; };
-// A Union range resolves overlapping triangles as one coverage domain before
-// applying its shared color. Triangles ranges retain ordinary OVER blending.
-enum class Coverage { Triangles, Union };
+// Triangles blend each primitive; Union resolves arbitrary overlap with one
+// constant color; PartitionedUnion resolves a non-overlapping colored mesh once.
+enum class Coverage { Triangles, Union, PartitionedUnion };
+constexpr bool resolvesCoverage(Coverage coverage) noexcept {
+    return coverage == Coverage::Union || coverage == Coverage::PartitionedUnion;
+}
+// Straight channels are interpolated first, then premultiplied by the RHI shader.
+enum class ColorEncoding { Premultiplied, Straight };
 struct DrawRange {
     std::size_t first = 0, count = 0; // vertex or index offsets, not byte offsets
     bool indexed = false;
     Coverage coverage = Coverage::Triangles;
+    ColorEncoding colorEncoding = ColorEncoding::Premultiplied;
 };
 struct Frame {
     int width = 0, height = 0;
-    std::array<float, 4> clear{{0, 0, 0, 1}}; // premultiplied, like vertex colors
+    std::array<float, 4> clear{{0, 0, 0, 1}}; // always premultiplied
     std::vector<Vertex> vertices;
     // UInt32 triangle indices. In implicit single-batch mode, empty selects
     // non-indexed triangles; explicit draws can use either kind of range.

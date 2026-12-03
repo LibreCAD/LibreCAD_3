@@ -209,6 +209,7 @@ def native_platform():
 # Source/offscreen regression IDs, not R2 requirements or acceptance. Virtual
 # Metal is permitted here only through the existing R1 source configuration.
 RHI_SOURCE_SMOKE_IDS = frozenset({
+    'RenderBuildTest.GradientFillUsesStraightAlphaInterpolation',
     'RenderBuildTest.UnionCoverageBlendsOnceAndPreservesDrawOrder',
     'RenderBuildTest.RecordedStrokePreparationRendersEachCommandOnceInOrder',
     'RenderBuildTest.RecordedFillAndStrokePreserveHoleAndOrder',
@@ -220,8 +221,11 @@ RHI_SOURCE_SMOKE_IDS = frozenset({
 RHI_REQUIRED_INPUTS = frozenset({
     'lcrenderer/rhi/renderer.cpp', 'lcrenderer/rhi/device_p.h',
     'lcrenderer/rhi/tests/buildtest.cpp', 'lcrenderer/rhi/tests/faults_p.h', 'lcrenderer/rhi/tests/provenance.h',
+    'lcrenderer/rhi/shaders/triangles.vert', 'lcrenderer/rhi/shaders/triangles.frag',
+    'lcrenderer/rhi/shaders/triangles_straight.frag', 'lcrenderer/rhi/CMakeLists.txt',
     'lcviewernoqt/painters/renderframe.cpp', 'lcviewernoqt/painters/renderframe.h',
-    'lcviewernoqt/painters/pathfill.cpp', 'lcviewernoqt/painters/pathframe.cpp', 'lcviewernoqt/painters/pathframe.h', 'lcviewernoqt/painters/pathgeometry.cpp',
+    'lcviewernoqt/painters/pathfill.cpp', 'lcviewernoqt/painters/pathframe.cpp', 'lcviewernoqt/painters/pathframe.h',
+    'lcviewernoqt/painters/pathgradient.cpp', 'lcviewernoqt/painters/pathgradient.h', 'lcviewernoqt/painters/pathgeometry.cpp',
     'lcviewernoqt/painters/pathgeometry.h', 'lcviewernoqt/painters/pathnumeric_p.h',
     'lcviewernoqt/painters/pathrecorder.cpp', 'lcviewernoqt/painters/pathrecorder.h',
     'lcviewernoqt/painters/pathstroke.cpp',
@@ -706,7 +710,7 @@ def source_private_pch_graph(targets,tests=True):
     return private
 
 
-CPU_PUBLIC_HEADERS=('painters/lcpainter.h','painters/createpainter.h','painters/renderframe.h','painters/pathrecorder.h','painters/pathgeometry.h','painters/pathframe.h','documentcanvas.h','lcdrawoptions.h')
+CPU_PUBLIC_HEADERS=('painters/lcpainter.h','painters/createpainter.h','painters/renderframe.h','painters/pathrecorder.h','painters/pathgeometry.h','painters/pathgradient.h','painters/pathframe.h','documentcanvas.h','lcdrawoptions.h')
 CPU_HEADER_TEMPLATE='unittest/lcviewernoqt/cpu_headercheck.cpp.in'
 
 
@@ -1480,7 +1484,8 @@ def rhi_results(args, directory, selection):
     config = selection['configuration']
     prefix = args.provider_prefix.resolve(strict=True)
     shader_dir = args.build_dir.resolve(strict=True) / 'lcrenderer/rhi/.qsb'
-    shader_hash = sha256(b''.join((shader_dir / ('triangles.' + n + '.qsb')).read_bytes() for n in ('vert','frag')))
+    shader_hash = sha256(b''.join((shader_dir / name).read_bytes() for name in
+        ('triangles.vert.qsb','triangles.frag.qsb','triangles_straight.frag.qsb')))
     corpus = inventory.read_json(inventory.REPO_ROOT / selection['fixtures']['contracts']['path'])['datasets']
     observations, builds, modules, attestations = {}, [], [], []
     for name, props in tests.items():

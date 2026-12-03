@@ -6,8 +6,10 @@
 namespace {
 using lc::viewer::render::Frame;
 using lc::viewer::render::Coverage;
+using lc::viewer::render::ColorEncoding;
 using lc::viewer::render::DrawRange;
 using lc::viewer::render::MaxFrameElements;
+using lc::viewer::render::resolvesCoverage;
 using lc::viewer::render::validateFrame;
 Frame triangle() {
     Frame f; f.width = 65; f.height = 49;
@@ -73,6 +75,22 @@ TEST(RenderFrameTest, UnionRequiresIdenticalColorsOnlyForReferencedVertices) {
     f.draws[0].coverage = Coverage::Triangles;
     EXPECT_NO_THROW(validateFrame(f)); // Ordinary triangles may interpolate color.
 }
+TEST(RenderFrameTest, CoverageModesDeclareWhetherTheyResolveOnce) {
+    EXPECT_FALSE(resolvesCoverage(Coverage::Triangles));
+    EXPECT_TRUE(resolvesCoverage(Coverage::Union));
+    EXPECT_TRUE(resolvesCoverage(Coverage::PartitionedUnion));
+}
+TEST(RenderFrameTest, PartitionedUnionAcceptsBoundedStraightGradientColors) {
+    auto f=triangle();
+    f.vertices={{0,0,1,0,0,0},{8,0,0,0,1,1},{0,8,1,0,0,0}};
+    f.draws={{0,3,false,Coverage::PartitionedUnion,ColorEncoding::Straight}};
+    EXPECT_NO_THROW(validateFrame(f));
+    f.draws[0].colorEncoding=ColorEncoding::Premultiplied;
+    EXPECT_THROW(validateFrame(f),std::invalid_argument);
+    f.draws[0].colorEncoding=ColorEncoding::Straight;
+    f.draws[0].coverage=Coverage::Union;
+    EXPECT_THROW(validateFrame(f),std::invalid_argument);
+}
 TEST(RenderFrameTest, InvalidOrderedRangesFailWithoutMutationAndRecover) {
     auto f = triangle(); f.draws = {{0,3,false,Coverage::Triangles}};
     const auto invalid = [&](DrawRange draw) {
@@ -89,6 +107,7 @@ TEST(RenderFrameTest, InvalidOrderedRangesFailWithoutMutationAndRecover) {
     invalid({0,std::numeric_limits<std::size_t>::max(),false,Coverage::Triangles});
     invalid({0,3,true,Coverage::Triangles}); // No index data.
     invalid({0,3,false,static_cast<Coverage>(99)});
+    invalid({0,3,false,Coverage::Triangles,static_cast<ColorEncoding>(99)});
     f.indices = {0,1,2,0,1,2};
     f.draws = {{1,3,true,Coverage::Triangles}};
     EXPECT_NO_THROW(validateFrame(f)); // A range may start at any index offset.

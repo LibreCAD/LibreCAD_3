@@ -41,10 +41,11 @@ void require(bool condition, const char* message) {
 using viewer::render::Frame;
 using viewer::render::Vertex;
 using viewer::render::Snapshot;
-using viewer::render::Coverage;
+using viewer::render::ColorEncoding;
+using viewer::render::resolvesCoverage;
 std::size_t unionCount(const Frame& frame) {
     return std::count_if(frame.draws.begin(), frame.draws.end(),
-                         [](const auto& draw) { return draw.coverage == Coverage::Union; });
+                         [](const auto& draw) { return resolvesCoverage(draw.coverage); });
 }
 static_assert(sizeof(Vertex) == 6 * sizeof(float), "RHI vertex layout must be packed floats");
 detail::MetalIdentity selectedMetalIdentity(QRhi* device) {
@@ -141,8 +142,12 @@ class Executor {
 public:
     struct Counts { unsigned draws = 0, indexed = 0; };
     Executor() : vertex(detail::resourceShader(":/librecad/rhi/triangles.vert.qsb", QShader::VertexStage)),
-                 fragment(detail::resourceShader(":/librecad/rhi/triangles.frag.qsb", QShader::FragmentStage)) {}
-    void releaseTarget() { clearStencil.reset(); unionPipeline.reset(); pipeline.reset(); pass = nullptr; }
+                 fragment(detail::resourceShader(":/librecad/rhi/triangles.frag.qsb", QShader::FragmentStage)),
+                 straightFragment(detail::resourceShader(":/librecad/rhi/triangles_straight.frag.qsb", QShader::FragmentStage)) {}
+    void releaseTarget() {
+        clearStencil.reset(); unionStraightPipeline.reset(); straightPipeline.reset();
+        unionPipeline.reset(); pipeline.reset(); pass = nullptr;
+    }
     void prepare(QRhi* rhi, QRhiRenderTarget* target, const Frame& f) {
         require(!device || device == rhi, "Executor cannot cross device owners");
         device = rhi;
@@ -171,10 +176,11 @@ public:
         }
         if (pass != target->renderPassDescriptor()) releaseTarget();
         enum class PipelineKind { Triangles, Union, ClearStencil };
-        auto createPipeline = [&](PipelineKind kind) {
+        auto createPipeline = [&](PipelineKind kind, ColorEncoding encoding = ColorEncoding::Premultiplied) {
             std::unique_ptr<QRhiGraphicsPipeline> result(rhi->newGraphicsPipeline());
             require(bool(result), "RHI pipeline allocation failed");
-            result->setShaderStages({{QRhiShaderStage::Vertex, vertex}, {QRhiShaderStage::Fragment, fragment}});
+            result->setShaderStages({{QRhiShaderStage::Vertex, vertex},
+                {QRhiShaderStage::Fragment, encoding == ColorEncoding::Straight ? straightFragment : fragment}});
             QRhiVertexInputLayout layout;
             layout.setBindings({{sizeof(Vertex)}});
             layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0},
@@ -206,6 +212,13 @@ public:
         };
         if (!pipeline) pipeline = createPipeline(PipelineKind::Triangles);
         if (unions && !unionPipeline) unionPipeline = createPipeline(PipelineKind::Union);
+        const bool straight = std::any_of(f.draws.begin(),f.draws.end(),
+            [](const auto& draw){return draw.colorEncoding==ColorEncoding::Straight;});
+        const bool straightUnion = std::any_of(f.draws.begin(),f.draws.end(),
+            [](const auto& draw){return draw.colorEncoding==ColorEncoding::Straight && resolvesCoverage(draw.coverage);});
+        if (straight && !straightPipeline) straightPipeline=createPipeline(PipelineKind::Triangles,ColorEncoding::Straight);
+        if (straightUnion && !unionStraightPipeline)
+            unionStraightPipeline=createPipeline(PipelineKind::Union,ColorEncoding::Straight);
         if (extra && !clearStencil) clearStencil = createPipeline(PipelineKind::ClearStencil);
         pass = target->renderPassDescriptor();
     }
@@ -240,17 +253,13 @@ public:
             } else {
                 unsigned reference = 0;
                 for (const auto& draw : f.draws) {
-                    if (draw.coverage == Coverage::Union) {
-                        if (reference == 255) {
-                            cb->setGraphicsPipeline(clearStencil.get()); cb->setShaderResources(bindings.get());
-                            cb->setStencilRef(0); cb->draw(3, 1, quint32(f.vertices.size()));
-                            reference = 0;
-                        }
-                        cb->setGraphicsPipeline(unionPipeline.get()); cb->setShaderResources(bindings.get());
-                        cb->setStencilRef(++reference);
-                    } else {
-                        cb->setGraphicsPipeline(pipeline.get()); cb->setShaderResources(bindings.get());
+                    const bool unionDraw=resolvesCoverage(draw.coverage);
+                    if (unionDraw && reference == 255) {
+                        cb->setGraphicsPipeline(clearStencil.get()); cb->setShaderResources(bindings.get());
+                        cb->setStencilRef(0); cb->draw(3, 1, quint32(f.vertices.size())); reference = 0;
                     }
+                    cb->setGraphicsPipeline(pipelineFor(draw)); cb->setShaderResources(bindings.get());
+                    if (unionDraw) cb->setStencilRef(++reference);
                     if (draw.indexed) { cb->drawIndexed(quint32(draw.count), 1, quint32(draw.first)); ++counts.indexed; }
                     else cb->draw(quint32(draw.count), 1, quint32(draw.first));
                     ++counts.draws;
@@ -261,15 +270,22 @@ public:
         return counts;
     }
     QByteArray shaderIdentity() const {
-        return QCryptographicHash::hash(vertex.serialized() + fragment.serialized(), QCryptographicHash::Sha256).toHex();
+        return QCryptographicHash::hash(vertex.serialized() + fragment.serialized() + straightFragment.serialized(),
+                                        QCryptographicHash::Sha256).toHex();
     }
 private:
-    QShader vertex, fragment;
+    QRhiGraphicsPipeline* pipelineFor(const viewer::render::DrawRange& draw) const {
+        const bool coverage = resolvesCoverage(draw.coverage);
+        if (draw.colorEncoding == ColorEncoding::Straight)
+            return coverage ? unionStraightPipeline.get() : straightPipeline.get();
+        return coverage ? unionPipeline.get() : pipeline.get();
+    }
+    QShader vertex, fragment, straightFragment;
     QRhi* device = nullptr;
     QRhiRenderPassDescriptor* pass = nullptr;
     std::unique_ptr<QRhiBuffer> vertices, indices, uniforms;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
-    std::unique_ptr<QRhiGraphicsPipeline> pipeline, unionPipeline, clearStencil;
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline, unionPipeline, straightPipeline, unionStraightPipeline, clearStencil;
 };
 class OwnedFrame {
 public:

@@ -1,15 +1,14 @@
 # Vulkan rendering migration plan
 
-Status: full-plan implementation active 2026-12-01; R0 remains active and unaccepted.
-The current goal authorizes implementation throughout the plan. Acceptance,
-default cutover, releases and legacy retirement still require their stated evidence.
+Status: full-plan implementation active 2026-12-02; R0/D1–D6 and every platform
+acceptance gate remain open. The current goal authorizes provisional implementation
+throughout the plan; acceptance, default cutover, releases and legacy retirement
+still require their stated evidence.
 Baseline: LibreCAD 3
 `132265a0573253980451facf9109678f8bffe743`, branch `fix/msvc-eigen-include`.
-All platform acceptance gates below remain open. R0 is implementing standalone
-feasibility executables, not changing production factories or defaults.
-R1 acceptance remains gated on R0's decision record,
-prototype results and agreed scope/budgets. Preserve this checkout's unrelated
-changes; distinguish that checkout from the published R1 candidate below.
+R0 evidence and decision records remain incomplete; provisional R1/R2 work below
+does not satisfy those gates or change production factories/defaults. Preserve
+this checkout's unrelated changes; distinguish it from published candidates.
 
 On 2026-10-22 the user explicitly approved provisional R1 build/factory/test
 integration using QRhi, Vulkan on Windows/Linux and Metal on macOS, with legacy
@@ -30,6 +29,11 @@ passing local R2.2 checks and resolving the point-size/continuity choices first.
 Once those conditions are satisfied, commit/push and the complete five-platform
 source cohort may proceed without another publication question. This is not
 permission to merge, change release workflows/defaults or promote acceptance.
+The active full-plan goal supplied on 2026-12-02 supersedes those earlier
+stage-limited implementation boundaries for provisional work through R2–R7.
+The subsequent PR #453 correction/refinement requests authorize local checks,
+commit/push and five-platform source CI on the existing fork branch. They do not
+authorize merge, production default/cutover or any acceptance-gate transition.
 The owner has now selected fixture diameter and corrected continuity, and
 explicitly requested local validation followed by commit, push and five-platform
 source CI. Local verification passed; candidate17fdc878 is now published on the
@@ -38,21 +42,21 @@ all60 source tuples (12 per architecture). This is latest-per-tuple proof across
 attempts1/2:59 initial successes plus one unchanged-budget Intel CLI retry, not
 sixty fresh second-attempt executions or pristine first-attempt success.
 
-### Current full-plan implementation — 2026-12-01
+### Current full-plan implementation — 2026-12-02
 
-The active user goal is to implement this plan completely. Begin R2.4 by
-connecting bounded CPU-prepared non-antialiased solid strokes and fills to
-ordered offscreen QRhi coverage domains. A translucent command must blend its overlapping
-triangles once, while distinct commands retain order. Validate float packing
-with headroom for GPU transforms within the existing 0.25-pixel budget, preserve
-implicit Frame behavior, and test actual Vulkan and Metal execution. Full
-cross-device transform/raster error certification and valid large-coordinate
-clipping remain open; the provisional reserve may reject such inputs. This work does
-not yet implement antialiasing, gradients, hatch-mask intersection, widget hosts, assets, caches or production
-viewer/CLI integration. Legacy remains default until the plan's cutover gates
-are met. Physical hardware, D1–D6, package, release and retirement acceptance
-remain open until independently evidenced; upstream reconciliation is separate.
-The earlier provisional-authorization language below is historical.
+R2.4 remains provisional and incomplete. A standalone bounded CPU gradient
+module clips prepared fills at stop planes; the frame API owns color encoding
+and coverage semantics, with one shared classification for RHI stencil paths.
+The RHI premultiplies straight interpolated alpha in its fragment shader. The
+Mac ARM64 source/offscreen profile passes347 CPU and30 Metal tests, including
+straight-alpha pixel assertions and nine standalone C++14 header consumers.
+All379 renderer-source/inventory/case regressions pass. Fresh five-platform
+source CI is pending. Next:
+broader gradient/stop-edge fixtures, hatch-mask intersection, antialiasing,
+cross-device error certification, widget hosts, caches and application/export
+integration. Legacy remains default; upstream reconciliation stays separate.
+R0/D1–D6, physical hardware, package, release and retirement acceptance remain
+open. These local checks prove neither platform acceptance nor full-plan completion.
 The `7c4f226f` Windows source run resolved zlib 1.4, changing Boost and
 FreeType binary IDs to unavailable combinations. Seed the last validated zlib
 1.3.2 recipe revision for graph generation; retain each profile's complete
@@ -278,12 +282,13 @@ both fresh native readbacks pass. Final plan validation, six-path publication
 and a fresh all60 exact-SHA source cohort are next; old source CI is not proof
 for this new correction. Evidence remains in `build/renderer-evidence/r2-3-ellipse-plane-20261026.egZvFY/`.
 The R2.4 readiness audit identifies ordered coverage-domain ranges, owned paint,
-bounded double-to-float packing and unique aligned per-draw uniforms as the next
-executor boundary; reuse the existing Frame/Executor, never feed overlapping
-stroke triangles directly to OVER or apply the camera/DPR twice. Provisional
-R2.4 implementation/publication was requested, not approved; later-stage gates
-and all D1–D6, default/cutover/hardware/package/release prerequisites remain open.
-Legacy stays default and upstream reconciliation remains separate.
+bounded double-to-float packing and unique aligned per-draw uniforms as executor
+obligations; reuse the existing Frame/Executor, never feed overlapping stroke
+triangles directly to OVER or apply camera/DPR twice. Provisional coverage and
+gradient work is authorized by the active implementation goal, not accepted.
+Later-stage gates and all D1–D6, default/cutover/hardware/package/release
+prerequisites remain open. Legacy stays default and upstream reconciliation
+remains separate.
 
 ### PR #453 review corrections — 2026-10-25
 
@@ -4199,6 +4204,7 @@ the moving documentation is not a version-14 provider pin.
 
 | Date | State | Scope and next action |
 |---|---|---|
+| 2026-12-02 | Refined provisional R2.4 gradient module/API; hosted CI pending | Move gradient preparation behind its own narrow header and CPU implementation; centralize coverage-resolution classification in the frame contract so RHI stencil selection follows one rule. Keep straight-color interpolation separate from fragment-stage premultiplication. Gradient stop/limit, atomic frame append, coverage classification and pixel regressions pass. Mac ARM64 source/offscreen passes347 CPU tests,30 Metal RHI tests and nine standalone C++14 header consumers; all379 renderer-source/inventory/case script regressions pass. Fresh hosted five-platform source CI is required. Remaining R2.4 gradient/stop-edge fixtures, hatch-mask intersection, antialiasing, widget/application/cache integration, cross-device error proof and all D1–D6/hardware/phase/package/release gates stay open; legacy remains default and upstream reconciliation separate. |
 | 2026-12-02 | Restore resource-generation protocol | The e54f hosted protocol found one failure among 906 tests: the script-mode CMake generation fixture included newly added install commands, which are not scriptable. Move the unchanged install rules after the library declaration; preserve the original generation test and assertions. Retain failed evidence; all 906 local script tests pass with 12 expected macOS skips and fresh five-platform CI is required. Legacy stays default, acceptance gates remain open, limits stay unchanged, and upstream reconciliation stays separate. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-12-02 | Proposed CLI lifecycle and Unix resources | Combined 3d51-based CLI lifecycle/curl cleanup with installed shader/font discovery relative to Linux and macOS executables. Both ARM64 host/install profiles pass 345 tests; relocated fixture-output, symlink, missing-resource and explicit override checks pass with configured disposable source/build hidden. The original text/no-text comparison changed autoscale and did not establish Mac glyph rendering; see the corrected fixed-view control above. Seven Linux controlled cleanup paths pass. The 3d51 baseline completed 63 source jobs across twelve attempts; fresh hosted CI is required for this candidate. Windows resource behavior, custom layouts, packaged builds and all hardware/phase/release gates remain open. Legacy stays default; upstream reconciliation remains separate. |
 | 2026-12-02 | Isolated CLI lifetime prototype | Scoped CLI shutdown detaches canvas, destroys painter before context/window and terminates GLFW on normal/error paths; CURL callback catches allocation failure and checks multiplication. Controlled Linux ARM64 pre/post traces cover script and GLEW failures and exception rethrow. Source-bound CPU tests and synthetic host pass. Native Windows/macOS and hosted CI, pre-existing painter raw allocation cleanup, all acceptance gates and separate upstream reconciliation remain open. Evidence: `build/renderer-evidence/r24-ordered-coverage-20261201/cli-lifetime-prototype/`. Full/worktree/actual-base 9162c853 plan checks and 31 checker regressions pass; worktree paths are mapped and actual-base retains the documented .gitignore exemption. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |

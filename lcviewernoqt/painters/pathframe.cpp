@@ -1,4 +1,5 @@
 #include "pathframe.h"
+#include "pathgradient.h"
 #include "pathgeometry.h"
 #include <algorithm>
 #include <cmath>
@@ -8,64 +9,94 @@
 
 namespace lc { namespace viewer { namespace render {
 namespace {
-void check(bool condition, const char* diagnostic) {
-    if (!condition) throw std::invalid_argument(diagnostic);
+void check(bool ok, const char* code) {
+    if (!ok) throw std::invalid_argument(code);
 }
-void appendTriangles(Frame& frame_, const std::vector<std::array<Point,3>>& triangles,
-            const PaintState& state, double positionBound) {
+
+void validatePaint(const PaintState& state, double positionBound) {
     check(std::isfinite(positionBound) && positionBound >= 0 && positionBound <= .25,
           "invalid-position-bound");
-    for (const double c : state.rgba)
-        check(std::isfinite(c) && c >= 0 && c <= 1, "invalid-color");
-    check(triangles.size() <= (MaxFrameElements - frame_.vertices.size()) / 3,
-          "vertex-limit");
-    if (triangles.empty()) return;
-    // The current single-sample executor does not implement the requested AA.
+    for (double channel : state.rgba)
+        check(std::isfinite(channel) && channel >= 0 && channel <= 1, "invalid-color");
+}
+
+void validateAppendTarget(const Frame& frame, const PaintState& state) {
     check(!state.antialias, "unsupported-frame-antialias");
-    check(frame_.width && frame_.height, "suspended-frame");
-    check(frame_.draws.size() < MaxFrameElements, "draw-limit");
-    const float a = float(state.rgba[3]);
-    const std::array<float,4> color{{float(state.rgba[0] * state.rgba[3]),
-                                     float(state.rgba[1] * state.rgba[3]),
-                                     float(state.rgba[2] * state.rgba[3]), a}};
-    std::vector<Vertex> packed;
-    packed.reserve(triangles.size() * 3);
-    const double available = std::nextafter(.25 - positionBound, 0.);
-    for (const auto& triangle : triangles) for (const auto& point : triangle) {
-        check(std::isfinite(point.x) && std::isfinite(point.y) &&
-              std::abs(point.x) <= 1e8 && std::abs(point.y) <= 1e8, "precision-limit");
-        const float x = float(point.x), y = float(point.y);
-        // Reserve physical-pixel headroom for viewport/float transform and
-        // subpixel rasterization. Vulkan permits only four subpixel bits per
-        // axis; 1/8 covers their combined coordinate error. Cross-device
-        // transform and Metal raster certification remain open.
-        const double scale = std::max({1.,double(frame_.width),double(frame_.height),
-                                       std::abs(point.x),std::abs(point.y)});
-        const double reserve = std::nextafter(1./8 + 64 * std::numeric_limits<float>::epsilon() * scale,
-                                               std::numeric_limits<double>::infinity());
-        check(reserve <= available, "precision-limit");
-        const double remaining = std::nextafter(available - reserve, 0.);
-        const double dx = std::abs(double(x) - point.x), dy = std::abs(double(y) - point.y);
-        if (dx != 0 || dy != 0) {
-            // Directed rounding bounds the squared Euclidean error without
-            // relying on an implementation-specific hypot() error guarantee.
-            const auto up = [](double value) {
-                return std::nextafter(value, std::numeric_limits<double>::infinity());
-            };
-            const double errorSquared = up(up(dx * dx) + up(dy * dy));
-            const double budgetSquared = std::nextafter(remaining * remaining, 0.);
-            check(errorSquared <= budgetSquared, "precision-limit");
-        }
-        packed.push_back({x,y,color[0],color[1],color[2],color[3]});
+    check(frame.width && frame.height, "suspended-frame");
+    check(frame.draws.size() < MaxFrameElements, "draw-limit");
+}
+
+Vertex pack(const Frame& frame, Point point, const std::array<double,4>& rgba,
+            double positionBound, ColorEncoding encoding) {
+    for (double channel : rgba)
+        check(std::isfinite(channel) && channel >= 0 && channel <= 1, "invalid-gradient-stop");
+    check(std::isfinite(point.x) && std::isfinite(point.y) &&
+          std::abs(point.x) <= 1e8 && std::abs(point.y) <= 1e8, "precision-limit");
+
+    const double scale = std::max({1., double(frame.width), double(frame.height),
+                                   std::abs(point.x), std::abs(point.y)});
+    const double reserve = std::nextafter(.125 + 64 * std::numeric_limits<float>::epsilon() * scale,
+                                          std::numeric_limits<double>::infinity());
+    check(reserve <= .25 - positionBound, "precision-limit");
+    const double remaining = std::nextafter(.25 - positionBound - reserve, 0.);
+    const float x = float(point.x), y = float(point.y);
+    const double dx = std::abs(double(x) - point.x), dy = std::abs(double(y) - point.y);
+    if (dx || dy) {
+        const auto up = [](double value) {
+            return std::nextafter(value, std::numeric_limits<double>::infinity());
+        };
+        const double error = up(up(dx * dx) + up(dy * dy));
+        check(error <= std::nextafter(remaining * remaining, 0.), "precision-limit");
     }
-    // Complete all potentially throwing work before publishing the new range.
-    // Reserving ranges first keeps vertex insertion atomic on allocation failure.
-    if (frame_.draws.size() == frame_.draws.capacity())
-        frame_.draws.reserve(std::min(MaxFrameElements,
-            std::max<std::size_t>(1, frame_.draws.size() * 2)));
-    const std::size_t first = frame_.vertices.size(), count = packed.size();
-    frame_.vertices.insert(frame_.vertices.end(), packed.begin(), packed.end());
-    frame_.draws.push_back({first,count,false,Coverage::Union});
+
+    const float alpha = float(rgba[3]);
+    const float factor = encoding == ColorEncoding::Premultiplied ? alpha : 1.f;
+    return {x, y, float(rgba[0]) * factor, float(rgba[1]) * factor,
+            float(rgba[2]) * factor, alpha};
+}
+
+void publish(Frame& frame, const std::vector<Vertex>& vertices,
+             Coverage coverage, ColorEncoding encoding) {
+    check(vertices.size() <= MaxFrameElements - frame.vertices.size(), "vertex-limit");
+    if (vertices.empty()) return;
+    if (frame.draws.size() == frame.draws.capacity())
+        frame.draws.reserve(std::min(MaxFrameElements, std::max<std::size_t>(1, frame.draws.size() * 2)));
+
+    const auto first = frame.vertices.size();
+    frame.vertices.insert(frame.vertices.end(), vertices.begin(), vertices.end());
+    frame.draws.push_back({first, vertices.size(), false, coverage, encoding});
+}
+
+void appendSolid(Frame& frame, const std::vector<std::array<Point,3>>& triangles,
+                 const PaintState& state, double positionBound) {
+    validatePaint(state, positionBound);
+    check(triangles.size() <= (MaxFrameElements - frame.vertices.size()) / 3, "vertex-limit");
+    if (triangles.empty()) return;
+    validateAppendTarget(frame, state);
+
+    std::vector<Vertex> vertices;
+    vertices.reserve(triangles.size() * 3);
+    for (const auto& triangle : triangles)
+        for (const auto& point : triangle)
+            vertices.push_back(pack(frame, point, state.rgba, positionBound,
+                                    ColorEncoding::Premultiplied));
+    publish(frame, vertices, Coverage::Union, ColorEncoding::Premultiplied);
+}
+
+void appendGradient(Frame& frame, const PreparedFill& fill) {
+    validatePaint(fill.state, fill.positionBound);
+    if (fill.triangles.empty()) return;
+    validateAppendTarget(frame, fill.state);
+
+    const auto mesh = prepareGradientFill(fill, {MaxFrameElements - frame.vertices.size(), MaxFrameElements});
+    const double bound = std::nextafter(fill.positionBound + mesh.positionBound,
+                                        std::numeric_limits<double>::infinity());
+    std::vector<Vertex> vertices;
+    vertices.reserve(mesh.triangles.size() * 3);
+    for (const auto& triangle : mesh.triangles)
+        for (const auto& vertex : triangle)
+            vertices.push_back(pack(frame, vertex.point, vertex.rgba, bound, ColorEncoding::Straight));
+    publish(frame, vertices, Coverage::PartitionedUnion, ColorEncoding::Straight);
 }
 }
 
@@ -78,12 +109,12 @@ PreparedFrameBuilder::PreparedFrameBuilder(int width, int height, std::array<flo
 
 void PreparedFrameBuilder::append(const PreparedStroke& stroke) {
     check(stroke.coverage == StrokeCoverage::UnionBeforeOver, "invalid-stroke-coverage");
-    appendTriangles(frame_, stroke.triangles, stroke.state, stroke.positionBound);
+    appendSolid(frame_, stroke.triangles, stroke.state, stroke.positionBound);
 }
 
 void PreparedFrameBuilder::append(const PreparedFill& fill) {
-    check(fill.triangles.empty() || !fill.hasGradient, "unsupported-frame-gradient");
-    appendTriangles(frame_, fill.triangles, fill.state, fill.positionBound);
+    if (fill.hasGradient) appendGradient(frame_, fill);
+    else appendSolid(frame_, fill.triangles, fill.state, fill.positionBound);
 }
 
 Frame PreparedFrameBuilder::finish() && {
