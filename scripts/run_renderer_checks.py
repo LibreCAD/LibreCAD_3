@@ -1301,16 +1301,19 @@ def build_host_source(args):
     # Stage actual dependency targets explicitly; each command keeps its cap and
     # the entire profile shares the same 1,200-second deadline, including tests.
     host_names=(['librecad']+(['lcui'] if tests else []) if ui else [])+(['luacmdinterface'] if cli else [])
+    test_names=['lcunittest','lcviewer_cpu_headercheck'] if tests else []
     # Each independent library retains the command cap; combined cold Python
     # and Lua compilation must not exhaust it before either target finishes.
     # All stages still share the original total profile deadline.
     for name in libraries:
         step([cmake,'--build',str(build),'--config','Release','--target',name,'--parallel',source_parallelism()],'library-'+name)
+    # Build Qt tests with UI widgets so Ninja overlaps their compile work;
+    # linking still waits for the same lcui library.
     for label,names in (('ui-bindings',['lcui_bindings_objects'] if ui else []),
             ('ui-objects',['lcui_objects'] if ui else []),
-            ('ui-widgets',['lcui_widgets_objects'] if ui else []),
+            ('ui-widgets',(['lcui_widgets_objects'] if ui else [])+(test_names if ui else [])),
             ('hosts',host_names),
-            ('tests',['lcunittest','lcviewer_cpu_headercheck'] if tests else [])):
+            ('tests',test_names if not ui else [])):
         if names:step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',source_parallelism()],label)
     if install:
         # This C archive is installed by TinySpline but is not a CLI link

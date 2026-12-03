@@ -1021,6 +1021,10 @@ class HostSourceTests(unittest.TestCase):
                     self.assertLess(stages.index('lcui_bindings_objects'),stages.index('lcui_objects'))
                     self.assertLess(stages.index('lcui_objects'),stages.index('lcui_widgets_objects'))
                     self.assertLess(stages.index('lcui_widgets_objects'),stages.index('librecad'))
+                    widgets=next(c for c,e in self.commands if '--target' in c and c[c.index('--target')+1]=='lcui_widgets_objects')
+                    widget_targets=widgets[widgets.index('--target')+1:widgets.index('--parallel')]
+                    self.assertEqual(tests=='ON','lcunittest' in widget_targets)
+                    self.assertEqual(tests=='ON','lcviewer_cpu_headercheck' in widget_targets)
                     configure=self.commands[0][0]
                     for flag in ('WITH_QT_UI','WITH_LUACMDINTERFACE','WITH_PERSISTENCE'):
                         self.assertIn('-D'+flag+':BOOL=ON',configure)
