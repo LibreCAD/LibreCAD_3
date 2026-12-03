@@ -1042,7 +1042,7 @@ class HostSourceTests(unittest.TestCase):
                     self.assertEqual(['lcluascript','--parallel',runner.source_parallelism()],libraries[0][libraries[0].index('--target')+1:])
 
     def test_macos_profiles_overlap_qt_tests_with_widget_compilation(self):
-        for platform,kind,workers in (('MAC-X64','both','6'),('MAC-X64','ui','8'),('MAC-ARM64','ui','6')):
+        for platform,kind,workers in (('MAC-X64','both','8'),('MAC-X64','ui','8'),('MAC-ARM64','ui','6')):
             with self.subTest(platform=platform,kind=kind),patch.object(runner,'native_platform',return_value=platform):
                 self.args.platform=platform;self.args.host_kind=kind
                 self.args.host_profile='dual-python';self.args.host_tests='ON';self.commands=[]
