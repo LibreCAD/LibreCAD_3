@@ -33,7 +33,9 @@ class RhiRunnerTests(unittest.TestCase):
         self.prefix = self.root/'provider'; self.prefix.mkdir()
         self.build = self.root/'build'
         self.shaders = self.build/'lcrenderer/rhi/.qsb'; self.shaders.mkdir(parents=True)
-        for n in ('vert','frag'): (self.shaders/('triangles.'+n+'.qsb')).write_bytes(n.encode())
+        for name,data in (('triangles.vert.qsb',b'vert'),('triangles.frag.qsb',b'frag'),
+                          ('triangles_straight.frag.qsb',b'straight')):
+            (self.shaders/name).write_bytes(data)
         self.qt = {}
         for n in ('Qt6Core.so','Qt6Gui.so'):
             p=self.prefix/n; p.write_bytes(b'synthetic-module')
@@ -61,7 +63,7 @@ class RhiRunnerTests(unittest.TestCase):
                 rhi_qpa='cocoa',rhi_arch='arm64',rhi_build_arch='arm64',rhi_device='synthetic device',rhi_qt='6.12.0',
                 rhi_build=json.dumps(self.metadata),rhi_qt_modules=json.dumps(self.qt),
                 rhi_fixture_sha256=self.selection['fixtures']['contracts']['sha256'],
-                rhi_shader_sha256=inventory.sha256(b'vertfrag'),rhi_indexed_draw_count='1',
+                rhi_shader_sha256=inventory.sha256(b'vertfragstraight'),rhi_indexed_draw_count='1',
                 rhi_texture_limit='4',rhi_texture_size_max='16384',rhi_observations=json.dumps(observed))
         common=dict(self.props['RenderBuildTest.RhiOrdinary'])
         common.pop('rhi_case');common.pop('rhi_observations')
