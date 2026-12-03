@@ -567,7 +567,7 @@ class SourceBuildTests(unittest.TestCase):
         self.args.app=Path('/owned/app');self.args.build_dir=Path('/owned/build')
         argv=['--rhi-contracts','--build-source','--generator','Ninja Multi-Config','--cmake=/sdk/cmake',
               '--library-matrix','--case-cmake-option','dual:CMAKE_TOOLCHAIN_FILE=/sdk/dual',
-              '--library-group','python','--library-group=core',
+              '--library-group','python','--library-profile','rhi-python','--library-group=core',
               '--case-cmake-option=cpu:CMAKE_TOOLCHAIN_FILE=/sdk/cpu',
               '--cmake-option','Qt6_DIR=/sdk path','--cmake-option=LUA_LIBRARY=/sdk/lib',
               '--weston','/owned/weston','--timeout','200']
@@ -1570,6 +1570,22 @@ class LibraryMatrixTests(unittest.TestCase):
         self.args.app=None;self.args.build_dir=None;self.omit_probe=True
         with self.assertRaises(ValueError):self.execute()
 
+    def test_split_python_profile_keeps_its_cpu_baseline_and_full_test_contract(self):
+        self.args.library_group='python';self.args.library_profile='rhi-python'
+        with patch.object(runner,'run_command',side_effect=self.command):
+            records=runner.build_library_matrix(self.args,self.selected,{},self.root/'split-python')
+        self.assertEqual(['cpu','rhi-python'],[r['profile'] for r in records])
+        baseline,selected=records
+        self.assertEqual(baseline['cpu_ids'],selected['base_cpu_ids'])
+        self.assertEqual({'PythonRuntime.IsolatedProviderIgnoresAmbientPaths',
+                          'PythonRuntime.RuntimeConfigurationIsValidatedInFreshProcesses'},set(selected['python_ids']))
+        self.assertTrue(all(r['profile_budget_seconds']==1200 and r['command_timeout_seconds']==self.args.timeout
+                            for r in records))
+        self.commands=[];self.args.library_group='core'
+        with self.assertRaisesRegex(ValueError,'one Python-enabled profile'):
+            runner.build_library_matrix(self.args,self.selected,{},self.root/'invalid-split')
+        self.assertEqual([],self.commands)
+
     def test_tests_on_matrix_retains_and_closes_the_full_cpu_source_map(self):
         original={'lcviewernoqt/painters/hatchrecorder.cpp':'before'}
         with patch.object(runner,'production_inputs',return_value=original),patch.object(runner,'run_command',side_effect=self.command):
@@ -1756,6 +1772,9 @@ class ProductionBuildTests(unittest.TestCase):
             result=subprocess.run([sys.executable,'-B',runner.__file__,'--production-builds',*flags,
                 '--report-dir',str(self.root)],capture_output=True,timeout=10)
             self.assertEqual(2,result.returncode)
+        result=subprocess.run([sys.executable,'-B',runner.__file__,'--production-builds','--platform','MAC-ARM64',
+            '--library-profile','rhi-python','--report-dir',str(self.root)],capture_output=True,timeout=10)
+        self.assertEqual(2,result.returncode)
 
 
 class SourceCheckGraphTests(unittest.TestCase):
@@ -2310,13 +2329,20 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertIn("tests: ['ON', 'OFF']",self.text)
         self.assertIn('platform: [LINUX-X64, LINUX-ARM64, MAC-ARM64, MAC-X64, WIN-X64]',self.text)
         self.assertIn('R1_TESTS: ${{ matrix.tests }}',self.text)
-        self.assertIn('name: renderer-r1-source-${{ matrix.contract_scope }}-${{ matrix.platform }}-tests-${{ matrix.tests }}',self.text)
+        self.assertIn('name: renderer-r1-source-${{ matrix.contract_scope }}-${{ matrix.platform }}-tests-${{ matrix.tests }}-${{ matrix.library_profile }}',self.text)
         self.assertIn('contract_scope: [libraries-core, libraries-python, cli, cli-persistence, ui, both]',self.text)
-        self.assertNotIn('        exclude:',self.text)
+        self.assertIn('library_profile: [all]',self.text)
+        self.assertIn('library_profile: cpu-python',self.text)
+        self.assertIn('library_profile: legacy-python',self.text)
+        self.assertIn('library_profile: dual-python',self.text)
+        self.assertIn('library_profile: rhi-python',self.text)
         platforms=[p.strip() for p in re.search(r'(?m)^        platform: \[([^\]]+)\]',self.text).group(1).split(',')]
         scopes=[p.strip() for p in re.search(r'(?m)^        contract_scope: \[([^\]]+)\]',self.text).group(1).split(',')]
         configurations={(p,t,s) for p in platforms for t in ('ON','OFF') for s in scopes}
-        self.assertEqual(60,len(configurations));self.assertEqual(10,sum(s=='cli' for _,_,s in configurations))
+        self.assertEqual(60,len(configurations));self.assertEqual(63,len(configurations)-1+4)
+        self.assertIn('platform: MAC-X64\n            tests: ON\n            contract_scope: libraries-python\n            library_profile: all',self.text)
+        self.assertIn('R1_LIBRARY_PROFILE: ${{ matrix.library_profile }}',self.text)
+        self.assertEqual(10,sum(s=='cli' for _,_,s in configurations))
         for group in ('libraries-core','libraries-python'):self.assertEqual(10,sum(s==group for _,_,s in configurations))
         self.assertIn("R1_SCOPE: ${{ startsWith(matrix.contract_scope, 'libraries-') && 'libraries' || matrix.contract_scope }}",self.text)
         self.assertIn("R1_LIBRARY_GROUP: ${{ matrix.contract_scope == 'libraries-core' && 'core' || matrix.contract_scope == 'libraries-python' && 'python' || 'all' }}",self.text)
@@ -2336,7 +2362,7 @@ class SourceWorkflowTests(unittest.TestCase):
         code=self.text.split('- name: Run selected library or CLI source contracts',1)[1]
         code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n        env:',1)[0])
         for platform in ('LINUX-X64','LINUX-ARM64','MAC-X64','MAC-ARM64','WIN-X64'):
-            env=dict(R1_SCOPE='libraries',R1_PLATFORM=platform,R1_TESTS='ON',QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',R1_LUA_LIBRARY='/lua/lib',
+            env=dict(R1_SCOPE='libraries',R1_PLATFORM=platform,R1_TESTS='ON',R1_LIBRARY_PROFILE='all',QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',R1_LUA_LIBRARY='/lua/lib',
                      R1_VULKAN_ROOT='/vulkan',R1_TRIPLET='aarch64-linux-gnu' if platform=='LINUX-ARM64' else 'x86_64-linux-gnu',
                      VK_DRIVER_FILES='/vulkan/vk_swiftshader_icd.json',PATH=os.environ.get('PATH',''))
             with self.subTest(platform=platform),patch.dict(os.environ,env),patch.object(subprocess,'run') as run:
@@ -2366,6 +2392,22 @@ class SourceWorkflowTests(unittest.TestCase):
                 self.assertEqual(1,sum('--library-matrix' in c for c in commands))
                 self.assertIn('--library-matrix',commands[1])
                 if platform.startswith('LINUX-'):self.assertNotIn('--library-matrix',commands[2])
+
+    def test_split_intel_python_profiles_keep_assertions_without_repeating_cpu_contracts(self):
+        code=self.text.split('- name: Run selected library or CLI source contracts',1)[1]
+        code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n        env:',1)[0])
+        for profile,expected_calls in (('cpu-python',2),('legacy-python',1),('dual-python',1),('rhi-python',1)):
+            env=dict(R1_SCOPE='libraries',R1_LIBRARY_GROUP='python',R1_LIBRARY_PROFILE=profile,
+                R1_PLATFORM='MAC-X64',R1_TESTS='ON',QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',
+                R1_LUA_LIBRARY='/lua/lib',R1_BREW_PREFIX='/brew',PATH=os.environ.get('PATH',''))
+            with self.subTest(profile=profile),patch.dict(os.environ,env),patch.object(subprocess,'run') as run:
+                exec(compile(code,'split Intel Python source profile','exec'),{})
+                commands=[call.args[0] for call in run.call_args_list]
+                self.assertEqual(expected_calls,len(commands))
+                if profile=='cpu-python':self.assertIn('--build-contracts',commands[0])
+                else:self.assertTrue(all('--build-contracts' not in command for command in commands))
+                matrix=[command for command in commands if '--library-matrix' in command]
+                self.assertEqual(1,len(matrix));self.assertEqual(profile,matrix[0][matrix[0].index('--library-profile')+1])
 
     def test_tests_off_step_is_compile_only_on_each_native_platform(self):
         code=self.text.split('- name: Run selected library or CLI source contracts',1)[1]

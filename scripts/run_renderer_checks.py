@@ -495,8 +495,8 @@ def source_worker_argv(argv,args):
     for value in argv:
         if skip:skip=False;continue
         if value in ('--build-source','--library-matrix'):continue
-        if value in ('--cmake','--generator','--cmake-option','--case-cmake-option','--library-group'):skip=True;continue
-        if value.startswith(('--cmake=','--generator=','--cmake-option=','--case-cmake-option=','--library-group=')):continue
+        if value in ('--cmake','--generator','--cmake-option','--case-cmake-option','--library-group','--library-profile'):skip=True;continue
+        if value.startswith(('--cmake=','--generator=','--cmake-option=','--case-cmake-option=','--library-group=','--library-profile=')):continue
         result.append(value)
     if skip:raise ValueError('Missing source-build argument value')
     return result+['--app',str(args.app),'--build-dir',str(args.build_dir)]
@@ -928,6 +928,10 @@ def build_library_matrix(args,selected,sdk,parent,tests=True,inputs=None):
     if not tests:profiles['rhi']=(False,True,False)
     group=getattr(args,'library_group','all')
     if group not in ('all','core','python'):raise ValueError('Unknown source library group')
+    selected_profile=getattr(args,'library_profile',None)
+    if selected_profile is not None and (group!='python' or selected_profile not in profiles or
+            not profiles[selected_profile][2]):
+        raise ValueError('Library profile selection requires one Python-enabled profile')
     overrides={p:{} for p in profiles}
     for value in args.case_cmake_option:
         profile,separator,option=value.partition(':')
@@ -941,6 +945,7 @@ def build_library_matrix(args,selected,sdk,parent,tests=True,inputs=None):
         # Python test profiles retain a fresh CPU baseline for exact ID parity.
         # CI requires both groups; the default standalone matrix remains whole.
         if group!='all' and python!=(group=='python') and not (tests and profile=='cpu'):continue
+        if selected_profile is not None and profile not in (selected_profile,'cpu'):continue
         print('R1 library '+profile+': starting (group '+group+', tests '+('ON' if tests else 'OFF')+')',flush=True)
         directory=parent/'library-matrix'/profile;build=directory/'build'
         query=build/'.cmake/api/v1/query/client-renderer-source';query.mkdir(parents=True);(query/'codemodel-v2').touch()
@@ -1936,6 +1941,8 @@ def main():
     parser.add_argument('--library-matrix',action='store_true',help='With --build-source, also build/test fresh CPU, legacy and dual libraries; not host/pixel acceptance')
     parser.add_argument('--library-group',choices=('all','core','python'),default='all',
         help='Required CI partitions cover the full matrix; Python tests repeat the CPU baseline')
+    parser.add_argument('--library-profile',choices=('cpu-python','legacy-python','dual-python','rhi-python'),
+        help='Run one Python-enabled profile with its CPU test baseline; only for a split library matrix')
     parser.add_argument('--configuration',help='Exact manifest configuration ID for R1; no hand-picked case subsets')
     parser.add_argument('--build-dir',type=Path,help='R1 CMake build containing the tested offline shader packages')
     parser.add_argument('--provider-prefix',type=Path,help='Required actual Qt/qsb provider boundary for R1')
@@ -1974,6 +1981,8 @@ def main():
     if args.library_matrix and not args.build_source:parser.error('--library-matrix requires --build-source')
     if args.library_group!='all' and not (args.library_matrix or args.production_builds):
         parser.error('--library-group requires --library-matrix or --production-builds')
+    if args.library_profile is not None and not args.library_matrix:
+        parser.error('--library-profile requires --library-matrix')
     if args.host_builds:
         if not args.host_profile:parser.error('--host-builds requires --host-profile')
         if args.host_kind is None:args.host_kind='both'

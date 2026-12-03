@@ -27,13 +27,19 @@ jobs:
       - run: python3 -B scripts/validate_python_binding_plan.py --full
       - run: python3 -B scripts/validate_renderer_inventory.py --cases unittest/rendering/renderer_cases.json
   source:
-    name: R1 source (${{ matrix.contract_scope }}, ${{ matrix.platform }}, tests ${{ matrix.tests }})
+    name: R1 source (${{ matrix.contract_scope }}, ${{ matrix.platform }}, tests ${{ matrix.tests }}, ${{ matrix.library_profile }})
     strategy:
       fail-fast: false
       matrix:
         platform: [LINUX-X64, LINUX-ARM64, MAC-ARM64, MAC-X64, WIN-X64]
         tests: ['ON', 'OFF']
         contract_scope: [libraries-core, libraries-python, cli, cli-persistence, ui, both]
+        library_profile: [all]
+        exclude:
+          - platform: MAC-X64
+            tests: ON
+            contract_scope: libraries-python
+            library_profile: all
         include:
           - runner: ubuntu-26.04
             platform: LINUX-X64
@@ -52,6 +58,30 @@ jobs:
           - runner: windows-2022
             platform: WIN-X64
             python: python
+          - runner: macos-15-intel
+            platform: MAC-X64
+            tests: ON
+            contract_scope: libraries-python
+            library_profile: cpu-python
+            python: python
+          - runner: macos-15-intel
+            platform: MAC-X64
+            tests: ON
+            contract_scope: libraries-python
+            library_profile: legacy-python
+            python: python
+          - runner: macos-15-intel
+            platform: MAC-X64
+            tests: ON
+            contract_scope: libraries-python
+            library_profile: dual-python
+            python: python
+          - runner: macos-15-intel
+            platform: MAC-X64
+            tests: ON
+            contract_scope: libraries-python
+            library_profile: rhi-python
+            python: python
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -60,6 +90,7 @@ jobs:
     env:
       R1_PLATFORM: ${{ matrix.platform }}
       R1_TESTS: ${{ matrix.tests }}
+      R1_LIBRARY_PROFILE: ${{ matrix.library_profile }}
       R1_SCOPE: ${{ startsWith(matrix.contract_scope, 'libraries-') && 'libraries' || matrix.contract_scope }}
       R1_LIBRARY_GROUP: ${{ matrix.contract_scope == 'libraries-core' && 'core' || matrix.contract_scope == 'libraries-python' && 'python' || 'all' }}
       # Both required library groups cover all eight modes within the job cap.
@@ -358,7 +389,8 @@ jobs:
                       command+=['--case-cmake-option',profile+':CMAKE_TOOLCHAIN_FILE='+str(Path('build-r1/conan',graph,'conan_toolchain.cmake').resolve())]
               subprocess.run(command,check=True)
               sys.exit(0) # Compile-only evidence, not manifest/runtime GTest acceptance.
-          subprocess.run(cpu,check=True)
+          library_profile=os.environ.get('R1_LIBRARY_PROFILE','all')
+          if library_profile=='all' or library_profile=='cpu-python':subprocess.run(cpu,check=True)
           if platform=='WIN-X64':
               options+=['CMAKE_TOOLCHAIN_FILE='+str(Path('build-r1/conan/rhi/conan_toolchain.cmake').resolve()),
                         'LC_RHI_VULKAN_INCLUDE_DIR='+str(Path('build-r1/vulkan-headers/include').resolve())]
@@ -376,6 +408,7 @@ jobs:
               # Build the library truth table once, not once per Linux QPA.
               if qpa!='wayland':
                   command+=['--library-matrix','--library-group',os.environ.get('R1_LIBRARY_GROUP','all')]
+                  if library_profile!='all':command+=['--library-profile',library_profile]
                   if host=='windows':
                       for profile,graph in [('cpu','ordinary'),('legacy','legacy'),('dual','dual')]+[(p,p) for p in
                               ('cpu-python','legacy-python','dual-python','rhi-python')]:
@@ -393,7 +426,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: renderer-r1-source-${{ matrix.contract_scope }}-${{ matrix.platform }}-tests-${{ matrix.tests }}
+          name: renderer-r1-source-${{ matrix.contract_scope }}-${{ matrix.platform }}-tests-${{ matrix.tests }}-${{ matrix.library_profile }}
           include-hidden-files: true # Required client-owned .cmake/api/v1/reply graphs.
           path: |
             build-r1/**/relocated-prefix/**

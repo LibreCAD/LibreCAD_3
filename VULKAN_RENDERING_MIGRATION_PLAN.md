@@ -54,13 +54,19 @@ ARM64 source/offscreen profile passed 347 CPU and 30 Metal tests, including
 straight-alpha pixel assertions and nine standalone C++14 header consumers.
 For this API refinement, 267 renderer-source/inventory script tests pass; a
 fresh local ARM64 CPU build compiles `lcviewernoqt`, its public-header check and
-a standalone C++ gradient/encoding smoke program. The full `lcunittest` link is
-blocked by the local Homebrew Lua dylib missing `_lua_newuserdata`; this is not
-a source diagnostic, and hosted profiles remain required. The current hosted
-candidate `30950167` has 47 source jobs passed, 2 running and 12 queued; the
-Intel `both/tests ON` profile timed out at its unchanged 1,200-second budget
-while Ninja was at 62/93, with no compiler error. This is not five-platform
-proof. Commit the compact API refinement and rerun fresh CI. Next:
+a standalone C++ gradient/encoding smoke program. The full local CPU target now
+also builds and passes 347/347 tests after explicitly pairing the installed
+Lua 5.4 headers and library; the default Homebrew discovery had mixed headers
+and libraries. The public-header target passes. The fresh hosted candidate
+`4abe320d` run `47031559973` completed with 58 successful jobs. Three ARM64
+tests-on jobs were cancelled before runner assignment; the Intel Mac Python
+tests-on job reached the final RHI+Python library compile before the 60-minute
+job limit cancelled it. No assertion or compiler failure occurred. To keep all
+checks and the 300-second command / 1,200-second profile limits, split only
+that Intel lane into four Python-profile jobs. Each runs its CPU ID baseline;
+the CPU build-contract lane runs once across the split. Retry the three ARM64
+capacity-cancelled jobs separately. This incomplete run is not five-platform
+proof. Next:
 broader gradient/stop-edge fixtures, hatch-mask intersection, antialiasing,
 cross-device error certification, widget hosts, caches and application/export
 integration. Legacy remains default; upstream reconciliation stays separate.
