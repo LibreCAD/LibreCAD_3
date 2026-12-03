@@ -36,9 +36,10 @@ GradientMesh prepareGradientFill(const PreparedFill& fill, GradientMeshLimits li
     if (fill.triangles.empty()) return mesh;
     check(fill.hasGradient, "missing-gradient");
 
+    std::size_t work = 0;
     const auto charge = [&](std::size_t count = 1) {
-        check(count <= limits.work - mesh.visited, "gradient-work-limit");
-        mesh.visited += count;
+        check(count <= limits.work - work, "gradient-work-limit");
+        work += count;
     };
     const auto stopCount = fill.gradient.stops.size();
     check(stopCount > 0, "empty-gradient");

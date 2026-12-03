@@ -1620,7 +1620,7 @@ TEST(CpuGradientMeshTest, SplitsStopsAndPreservesStraightChannelSamples) {
     gradient.stops={{0,{{1,0,0,0}}},{.5,{{0,1,0,.5}}},{1,{{0,0,1,1}}}};
     const auto fill=prepareFill(path,FillRule::EvenOdd,{},&gradient);
     const auto mesh=prepareGradientFill(fill);
-    ASSERT_FALSE(mesh.triangles.empty());EXPECT_GT(mesh.visited,0u);EXPECT_LE(mesh.positionBound,.25);
+    ASSERT_FALSE(mesh.triangles.empty());EXPECT_LE(mesh.positionBound,.25);
     for(const auto& triangle:mesh.triangles)for(const auto& vertex:triangle){
         const auto sample=sampleGradient(fill.gradient,vertex.point);
         for(unsigned i=0;i<4;++i)EXPECT_NEAR(sample[i],vertex.rgba[i],1e-12);

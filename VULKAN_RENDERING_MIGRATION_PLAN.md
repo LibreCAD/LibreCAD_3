@@ -47,12 +47,20 @@ sixty fresh second-attempt executions or pristine first-attempt success.
 R2.4 remains provisional and incomplete. A standalone bounded CPU gradient
 module clips prepared fills at stop planes; the frame API owns color encoding
 and coverage semantics, with one shared classification for RHI stencil paths.
-The RHI premultiplies straight interpolated alpha in its fragment shader. The
-Mac ARM64 source/offscreen profile passes 347 CPU and 30 Metal tests, including
+The RHI premultiplies straight interpolated alpha in its fragment shader. A
+follow-up removes the work counter from the returned gradient mesh and shares
+one frame-color validator for clear colors and draw encodings. The earlier Mac
+ARM64 source/offscreen profile passed 347 CPU and 30 Metal tests, including
 straight-alpha pixel assertions and nine standalone C++14 header consumers.
-All 907 repository script tests pass (12 expected macOS skips), including the
-renderer-source/inventory/case regressions. Fresh five-platform source CI is
-pending. Next:
+For this API refinement, 267 renderer-source/inventory script tests pass; a
+fresh local ARM64 CPU build compiles `lcviewernoqt`, its public-header check and
+a standalone C++ gradient/encoding smoke program. The full `lcunittest` link is
+blocked by the local Homebrew Lua dylib missing `_lua_newuserdata`; this is not
+a source diagnostic, and hosted profiles remain required. The current hosted
+candidate `30950167` has 47 source jobs passed, 2 running and 12 queued; the
+Intel `both/tests ON` profile timed out at its unchanged 1,200-second budget
+while Ninja was at 62/93, with no compiler error. This is not five-platform
+proof. Commit the compact API refinement and rerun fresh CI. Next:
 broader gradient/stop-edge fixtures, hatch-mask intersection, antialiasing,
 cross-device error certification, widget hosts, caches and application/export
 integration. Legacy remains default; upstream reconciliation stays separate.

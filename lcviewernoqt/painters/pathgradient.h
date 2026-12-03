@@ -14,7 +14,6 @@ struct GradientMeshLimits {
 struct GradientMesh {
     std::vector<GradientTriangle> triangles; // disjoint interiors
     double positionBound = 0; // clipping error, excluding the fill's bound
-    std::size_t visited = 0;
 };
 
 // Split at stop planes so linear vertex interpolation reproduces the gradient.
