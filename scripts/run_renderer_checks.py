@@ -710,7 +710,9 @@ def source_private_pch_graph(targets,tests=True):
     return private
 
 
-CPU_PUBLIC_HEADERS=('painters/lcpainter.h','painters/createpainter.h','painters/renderframe.h','painters/pathrecorder.h','painters/pathgeometry.h','painters/pathgradient.h','painters/pathframe.h','documentcanvas.h','lcdrawoptions.h')
+CPU_PUBLIC_HEADERS=('painters/lcpainter.h','painters/createpainter.h','painters/renderlimits.h','painters/renderframe.h',
+    'painters/pathrecorder.h','painters/pathgeometry.h','painters/pathpoint.h','painters/pathgradient.h',
+    'painters/pathframe.h','documentcanvas.h','lcdrawoptions.h')
 CPU_HEADER_TEMPLATE='unittest/lcviewernoqt/cpu_headercheck.cpp.in'
 
 

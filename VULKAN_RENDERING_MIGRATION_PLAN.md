@@ -82,8 +82,14 @@ workflow-action pinning checks pass. The full script suite passes 912 tests with
 12 expected macOS skips; renderer inventory validates 64 cases / 252 variants,
 Python binding plan validation passes, actionlint passes, and the independent
 C++14 shared-header syntax check and `git diff --check` pass. Hosted validation
-for this revision remains pending. The incomplete `47044863052` and
-`47054781232` runs are not five-platform proof. Next:
+at `8891bd49` exposed that the source runner's independent-header inventory had
+not yet included the two new headers; tests-on jobs failed at that contract.
+`CPU_PUBLIC_HEADERS` now includes both, and its focused contract tests pass. A
+fresh full suite passes 912 tests with 12 expected macOS skips; inventory,
+Python plan, actionlint, header syntax and diff checks pass. Hosted validation for
+the correction is pending. The incomplete
+`47044863052`, `47054781232` and `47064959132` runs are not five-platform proof.
+Next:
 broader gradient/stop-edge fixtures, hatch-mask intersection, antialiasing,
 cross-device error certification, widget hosts, caches and application/export
 integration. Legacy remains default; upstream reconciliation stays separate.
