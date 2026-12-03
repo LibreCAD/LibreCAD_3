@@ -69,10 +69,21 @@ the RHI source build once in a dedicated Intel row, then tests each of the four
 Python profiles through a standalone API that builds its CPU baseline and only
 the selected profile. This removes duplicate RHI builds from the Python jobs
 without changing test IDs, assertions, the 300-second command cap or the
-1,200-second per-profile budget. Local validation now passes 912 script tests
-with 12 expected macOS skips, all five workflow-command fixtures, the 64-case
-renderer inventory, actionlint and `git diff --check`. A fresh 66-job cohort is
-required; the incomplete `47044863052` run is not platform proof. Next:
+1,200-second per-profile budget. In `47054781232`, the Intel RHI source row hit
+the unchanged command cap at 174/227 tasks amid other concurrent Intel Mac source
+jobs; the cohort remained incomplete at review time. The new workflow isolates
+those five profiles in a same-commit reusable workflow, starts them after the
+general source matrix, and serializes them; commands, tests, assertions, and
+budgets stay unchanged. CPU public headers now share standalone `pathpoint.h`
+and `renderlimits.h`, so
+gradient preparation and path recording no longer include the frame/recorder
+APIs just to access shared value types and limits. Focused source-workflow tests,
+workflow-action pinning checks pass. The full script suite passes 912 tests with
+12 expected macOS skips; renderer inventory validates 64 cases / 252 variants,
+Python binding plan validation passes, actionlint passes, and the independent
+C++14 shared-header syntax check and `git diff --check` pass. Hosted validation
+for this revision remains pending. The incomplete `47044863052` and
+`47054781232` runs are not five-platform proof. Next:
 broader gradient/stop-edge fixtures, hatch-mask intersection, antialiasing,
 cross-device error certification, widget hosts, caches and application/export
 integration. Legacy remains default; upstream reconciliation stays separate.

@@ -1,14 +1,11 @@
 #pragma once
+#include "renderlimits.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 namespace lc { namespace viewer { namespace render {
-// Initial private resource policy, not an accepted hardware/support floor.
-constexpr int MaxFrameDimension = 16384;
-constexpr std::uint64_t MaxFramePixels = 1u << 24;
-constexpr std::size_t MaxFrameElements = 1u << 20;
 // Private prepared-drawing boundary. Model/path preparation remains CPU-only.
 // Vertices use target pixel coordinates and SDR RGBA, not CAD doubles.
 struct Vertex { float x, y, r, g, b, a; };

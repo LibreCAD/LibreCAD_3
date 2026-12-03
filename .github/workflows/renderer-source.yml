@@ -58,36 +58,6 @@ jobs:
           - runner: windows-2022
             platform: WIN-X64
             python: python
-          - runner: macos-15-intel
-            platform: MAC-X64
-            tests: ON
-            contract_scope: libraries-python
-            library_profile: source-rhi
-            python: python
-          - runner: macos-15-intel
-            platform: MAC-X64
-            tests: ON
-            contract_scope: libraries-python
-            library_profile: cpu-python
-            python: python
-          - runner: macos-15-intel
-            platform: MAC-X64
-            tests: ON
-            contract_scope: libraries-python
-            library_profile: legacy-python
-            python: python
-          - runner: macos-15-intel
-            platform: MAC-X64
-            tests: ON
-            contract_scope: libraries-python
-            library_profile: dual-python
-            python: python
-          - runner: macos-15-intel
-            platform: MAC-X64
-            tests: ON
-            contract_scope: libraries-python
-            library_profile: rhi-python
-            python: python
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -519,10 +489,21 @@ jobs:
             build-r1-cairo/**/.cmake/api/v1/reply/**
             build-r1-cairo/**/bin/lcunittest*
           if-no-files-found: error
+  intel-python:
+    name: R1 Intel source (${{ matrix.library_profile }})
+    needs: [contracts, source, cairo-image-source]
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        library_profile: [source-rhi, cpu-python, legacy-python, dual-python, rhi-python]
+    uses: ./.github/workflows/renderer-source-intel.yml
+    with:
+      library_profile: ${{ matrix.library_profile }}
   r1-source-contracts:
     name: R1 initial source contracts (not phase acceptance)
     if: always()
-    needs: [contracts, source, cairo-image-source]
+    needs: [contracts, source, intel-python, cairo-image-source]
     runs-on: ubuntu-26.04
     steps:
       - env:
@@ -531,7 +512,7 @@ jobs:
           python3 - <<'PY'
           import json,os
           results=json.loads(os.environ['NEEDS_JSON'])
-          if set(results)!={'contracts','source','cairo-image-source'} or any(value['result']!='success' for value in results.values()):
+          if set(results)!={'contracts','source','intel-python','cairo-image-source'} or any(value['result']!='success' for value in results.values()):
               raise SystemExit('Required source tuple failed/missing/skipped: '+str(results))
           print('R1 library/UI/CLI source matrix passed on all five platforms; Cairo image source passed on Linux x64; widget/runtime/package and R0/R1 acceptance remain separate')
           PY

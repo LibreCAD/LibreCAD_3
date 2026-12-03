@@ -1,0 +1,110 @@
+name: Renderer R1 Intel source profile
+'on':
+  workflow_call:
+    inputs:
+      library_profile:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: R1 Intel source (${{ inputs.library_profile }})
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: python -B {0}
+    env:
+      R1_PLATFORM: MAC-X64
+      R1_TESTS: ON
+      R1_SCOPE: libraries
+      R1_LIBRARY_GROUP: python
+      R1_LIBRARY_PROFILE: ${{ inputs.library_profile }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+      - name: Prepare evidence directory
+        run: from pathlib import Path; Path('build-r1').mkdir()
+      - name: Record native Intel Mac Metal adapter
+        run: system_profiler -json SPDisplaysDataType > build-r1/metal-adapter.json
+        shell: bash
+      - name: Install Mac binary core dependencies without recursive source fallback
+        run: |
+          import os, subprocess
+          core=['boost','eigen','rapidjson','lua@5.4','glew','glm','freetype','googletest']
+          dependencies=subprocess.check_output(['brew','deps','--formula','--union','--topological',*core],text=True)
+          for formula in dependencies.splitlines():
+              if formula:subprocess.run(['brew','install','--formula','--force-bottle','--ignore-dependencies',formula],check=True)
+          subprocess.run(['brew','install','--formula','--force-bottle','--ignore-dependencies',*core],check=True)
+          with open('build-r1/homebrew-packages.json','w') as out:
+              subprocess.run(['brew','info','--json=v2','--installed'],stdout=out,check=True)
+          root=subprocess.check_output(['brew','--prefix','lua@5.4'],text=True).strip()
+          include=os.path.join(root,'include','lua5.4')
+          if not os.path.isfile(os.path.join(include,'lua.h')):raise SystemExit('Lua 5.4 headers are missing')
+          with open(os.environ['GITHUB_ENV'],'a') as out:
+              out.write(f'R1_LUA_INCLUDE={include}\nR1_LUA_LIBRARY={root}/lib/liblua.dylib\nR1_BREW_PREFIX={subprocess.check_output(["brew","--prefix"],text=True).strip()}\n')
+      - name: Restore pinned Mac Qt modules
+        run: |
+          import os, subprocess, sys, tempfile
+          from pathlib import Path
+          root=Path(tempfile.mkdtemp(prefix='renderer-r1-qt683.',dir=os.environ['RUNNER_TEMP']))
+          (root/'archives').mkdir()
+          with open('build-r1/qt-restore.json','w') as out:
+              subprocess.run([sys.executable,'-B','scripts/restore_renderer_qt683_macos.py','--download',
+                              '--archives',str(root/'archives'),'--destination',str(root/'sdk')],stdout=out,check=True)
+          Path('build-r1/qt-pin.json').write_bytes(Path('lcrenderer/rhi/providers/qt683-macos.json').read_bytes())
+          with open(os.environ['GITHUB_ENV'],'a') as out:out.write(f'QT_ROOT_DIR={root / "sdk"}\n')
+      - name: Require clean source before compilation
+        run: |
+          import subprocess
+          from pathlib import Path
+          status=subprocess.run(['git','status','--porcelain=v1','--untracked-files=all','--ignore-submodules=none'],
+                                check=True,capture_output=True,text=True).stdout
+          Path('build-r1/source-status-before-build.log').write_text(status)
+          if status:raise SystemExit('Dirty source checkout; see build-r1/source-status-before-build.log')
+      - name: Run selected Intel source profile
+        env:
+          R1_TRIPLET: ''
+        run: |
+          import os, subprocess, sys
+          from pathlib import Path
+          base=[sys.executable,'-B','scripts/run_renderer_checks.py','--generator','Ninja']
+          profile=os.environ['R1_LIBRARY_PROFILE']
+          qt=Path(os.environ['QT_ROOT_DIR']).resolve()
+          sdk=['LUA_INCLUDE_DIR='+os.environ['R1_LUA_INCLUDE'], 'LUA_LIBRARY='+os.environ['R1_LUA_LIBRARY']]
+          options=sdk+['CMAKE_PREFIX_PATH='+str(qt),'Qt6_DIR='+str(qt/'lib/cmake/Qt6'),
+                       'Python_EXECUTABLE='+sys.executable]
+          if profile!='source-rhi':
+              command=base+['--library-tests','--platform','MAC-X64','--library-group','python',
+                  '--library-profile',profile,'--report-dir',str(Path('build-r1/libraries').resolve()),'--timeout','300']
+              for option in options:command+=['--cmake-option',option]
+              subprocess.run(command,check=True)
+          else:
+              cpu=base+['--build-contracts','--configuration','cpu-source/MAC-X64/cpu/cpu/none/none',
+                  '--report-dir',str(Path('build-r1/cpu').resolve()),'--timeout','300']
+              for option in sdk:cpu+=['--cmake-option',option]
+              subprocess.run(cpu,check=True)
+              command=base+['--rhi-contracts','--build-source','--configuration',
+                  'r1-source-virtual-metal/MAC-X64/rhi-offscreen/offscreen/cocoa/virtual',
+                  '--provider-prefix',str(qt),'--backend','metal','--device','virtual','--mode','offscreen',
+                  '--expected-qpa','cocoa','--report-dir',str(Path('build-r1/rhi-cocoa').resolve()),'--timeout','300']
+              for option in options:command+=['--cmake-option',option]
+              subprocess.run(command,check=True)
+      - name: Retain selected source/provider/build/test/process evidence on failure too
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: renderer-r1-source-libraries-python-MAC-X64-tests-ON-${{ inputs.library_profile }}
+          include-hidden-files: true
+          path: build-r1/**
+          if-no-files-found: error

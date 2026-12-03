@@ -1,10 +1,10 @@
 #pragma once
-#include "renderframe.h"
+#include "pathpoint.h"
+#include "renderlimits.h"
 #include <array>
 #include <vector>
 
 namespace lc { namespace viewer { namespace render {
-struct Point { double x = 0, y = 0; };
 // CPU-only candidate R2.1 contract, not an LcPainter implementation. Coordinates
 // have no implicit Y flip. Column-vector affine transforms postmultiply; origin
 // subtraction precedes the linear map to retain CAD-local double precision.

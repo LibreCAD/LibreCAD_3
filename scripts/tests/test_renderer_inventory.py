@@ -1663,17 +1663,21 @@ class RendererRunnerTests(unittest.TestCase):
         workflow = (inventory.SPIKE_ROOT.parents[2] / ".github/workflows/renderer.yml").read_text()
         uses = re.findall(r"uses:\s*([^\s]+)", workflow)
         self.assertTrue(uses)
+        local_workflows={'./.github/workflows/renderer-source.yml','./.github/workflows/renderer-source-intel.yml'}
+        pending=[action for action in uses if action in local_workflows]
+        checked=set()
         for action in uses:
-            if action == './.github/workflows/renderer-source.yml':
-                # Same-checkout workflow code is bound to the caller commit.
-                # Allow only this reviewed path, not arbitrary local/remote refs.
-                target = inventory.REPO_ROOT / action[2:]
-                self.assertTrue(target.is_file())
-                self.assertFalse(target.is_symlink())
-                for remote in re.findall(r"uses:\s*([^\s]+)", target.read_text()):
-                    self.assertRegex(remote, r"@[0-9a-f]{40}$")
-            else:
-                self.assertRegex(action, r"@[0-9a-f]{40}$")
+            if action not in local_workflows:self.assertRegex(action, r"@[0-9a-f]{40}$")
+        while pending:
+            action=pending.pop()
+            if action in checked:continue
+            checked.add(action)
+            target=inventory.REPO_ROOT/action[2:]
+            self.assertTrue(target.is_file());self.assertFalse(target.is_symlink())
+            for remote in re.findall(r"uses:\s*([^\s]+)",target.read_text()):
+                if remote in local_workflows:pending.append(remote)
+                else:self.assertRegex(remote,r"@[0-9a-f]{40}$")
+        self.assertEqual(local_workflows,checked)
         self.assertIn("R0 scaffolding (not migration acceptance)", workflow)
         gate = ("github.event_name == 'workflow_dispatch' || "
                 "contains(github.event.pull_request.labels.*.name, 'renderer-ci')")

@@ -2123,6 +2123,7 @@ class CpuHeaderContractTests(unittest.TestCase):
 class SourceWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.text=(inventory.REPO_ROOT/'.github/workflows/renderer-source.yml').read_text()
+        self.intel_text=(inventory.REPO_ROOT/'.github/workflows/renderer-source-intel.yml').read_text()
 
     def test_cairo_lane_adds_strict_native_host_without_changing_matrix(self):
         block=self.text.split('\n  cairo-image-source:\n',1)[1].split('\n  r1-source-contracts:',1)[0]
@@ -2138,7 +2139,7 @@ class SourceWorkflowTests(unittest.TestCase):
         block=self.text.split('\n  r1-source-contracts:\n',1)[1]
         self.assertIn('if: always()',block)
         code=textwrap.dedent(block.split("python3 - <<'PY'\n",1)[1].split('\n          PY',1)[0])
-        good={name:dict(result='success') for name in ('contracts','source','cairo-image-source')}
+        good={name:dict(result='success') for name in ('contracts','source','intel-python','cairo-image-source')}
         def run(value):
             with patch.dict(os.environ,NEEDS_JSON=json.dumps(value)):
                 exec(compile(code,'source aggregate','exec'),{})
@@ -2360,17 +2361,16 @@ class SourceWorkflowTests(unittest.TestCase):
         self.assertIn('name: renderer-r1-source-${{ matrix.contract_scope }}-${{ matrix.platform }}-tests-${{ matrix.tests }}-${{ matrix.library_profile }}',self.text)
         self.assertIn('contract_scope: [libraries-core, libraries-python, cli, cli-persistence, ui, both]',self.text)
         self.assertIn('library_profile: [all]',self.text)
-        self.assertIn('library_profile: cpu-python',self.text)
-        self.assertIn('library_profile: legacy-python',self.text)
-        self.assertIn('library_profile: dual-python',self.text)
-        self.assertIn('library_profile: rhi-python',self.text)
+        self.assertIn('library_profile: [source-rhi, cpu-python, legacy-python, dual-python, rhi-python]',self.text)
         platforms=[p.strip() for p in re.search(r'(?m)^        platform: \[([^\]]+)\]',self.text).group(1).split(',')]
         scopes=[p.strip() for p in re.search(r'(?m)^        contract_scope: \[([^\]]+)\]',self.text).group(1).split(',')]
         configurations={(p,t,s) for p in platforms for t in ('ON','OFF') for s in scopes}
         self.assertEqual(60,len(configurations));self.assertEqual(64,len(configurations)-1+5)
         self.assertIn('platform: MAC-X64\n            tests: ON\n            contract_scope: libraries-python\n            library_profile: all',self.text)
         self.assertIn('R1_LIBRARY_PROFILE: ${{ matrix.library_profile }}',self.text)
-        self.assertIn('library_profile: source-rhi',self.text)
+        self.assertIn('max-parallel: 1',self.text)
+        self.assertIn('uses: ./.github/workflows/renderer-source-intel.yml',self.text)
+        self.assertIn('needs: [contracts, source, cairo-image-source]',self.text)
         self.assertEqual(10,sum(s=='cli' for _,_,s in configurations))
         for group in ('libraries-core','libraries-python'):self.assertEqual(10,sum(s==group for _,_,s in configurations))
         self.assertIn("R1_SCOPE: ${{ startsWith(matrix.contract_scope, 'libraries-') && 'libraries' || matrix.contract_scope }}",self.text)
@@ -2423,34 +2423,29 @@ class SourceWorkflowTests(unittest.TestCase):
                 if platform.startswith('LINUX-'):self.assertNotIn('--library-matrix',commands[2])
 
     def test_split_intel_python_profiles_use_the_standalone_library_api(self):
-        code=self.text.split('- name: Run selected library or CLI source contracts',1)[1]
-        code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n        env:',1)[0])
+        code=self.intel_text.split('- name: Run selected Intel source profile',1)[1]
+        code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n      - name:',1)[0])
         for profile in ('cpu-python','legacy-python','dual-python','rhi-python'):
-            env=dict(R1_SCOPE='libraries',R1_LIBRARY_GROUP='python',R1_LIBRARY_PROFILE=profile,
-                R1_PLATFORM='MAC-X64',R1_TESTS='ON',QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',
-                R1_LUA_LIBRARY='/lua/lib',R1_BREW_PREFIX='/brew',PATH=os.environ.get('PATH',''))
+            env=dict(R1_LIBRARY_PROFILE=profile,QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',
+                R1_LUA_LIBRARY='/lua/lib',PATH=os.environ.get('PATH',''))
             with self.subTest(profile=profile),patch.dict(os.environ,env),patch.object(subprocess,'run') as run:
-                with self.assertRaises(SystemExit) as stopped:
-                    exec(compile(code,'split Intel Python source profile','exec'),{})
-                self.assertEqual(0,stopped.exception.code)
+                exec(compile(code,'split Intel Python source profile','exec'),{})
                 commands=[call.args[0] for call in run.call_args_list]
                 self.assertEqual(1,len(commands));command=commands[0]
                 self.assertIn('--library-tests',command);self.assertNotIn('--rhi-contracts',command)
                 self.assertNotIn('--build-contracts',command);self.assertNotIn('--library-matrix',command)
+                self.assertIn('Ninja',command)
                 self.assertEqual(profile,command[command.index('--library-profile')+1])
                 self.assertEqual('python',command[command.index('--library-group')+1])
                 self.assertEqual('300',command[command.index('--timeout')+1])
 
     def test_intel_python_cohort_runs_rhi_source_once_and_keeps_library_tests_separate(self):
-        code=self.text.split('- name: Run selected library or CLI source contracts',1)[1]
-        code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n        env:',1)[0])
-        env=dict(R1_SCOPE='libraries',R1_LIBRARY_GROUP='python',R1_LIBRARY_PROFILE='source-rhi',
-            R1_PLATFORM='MAC-X64',R1_TESTS='ON',QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',
-            R1_LUA_LIBRARY='/lua/lib',R1_BREW_PREFIX='/brew',PATH=os.environ.get('PATH',''))
+        code=self.intel_text.split('- name: Run selected Intel source profile',1)[1]
+        code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n      - name:',1)[0])
+        env=dict(R1_LIBRARY_PROFILE='source-rhi',QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',
+            R1_LUA_LIBRARY='/lua/lib',PATH=os.environ.get('PATH',''))
         with patch.dict(os.environ,env),patch.object(subprocess,'run') as run:
-            with self.assertRaises(SystemExit) as stopped:
-                exec(compile(code,'Intel RHI source profile','exec'),{})
-            self.assertEqual(0,stopped.exception.code)
+            exec(compile(code,'Intel RHI source profile','exec'),{})
             commands=[call.args[0] for call in run.call_args_list]
         self.assertEqual(2,len(commands));self.assertIn('--build-contracts',commands[0])
         rhi=commands[1];self.assertIn('--rhi-contracts',rhi);self.assertIn('--build-source',rhi)
