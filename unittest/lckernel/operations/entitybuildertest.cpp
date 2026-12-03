@@ -3,6 +3,20 @@
 #include <cad/storage/storagemanagerimpl.h>
 #include <cad/operations/entitybuilder.h>
 #include <cad/primitive/line.h>
+#include <cad/builders/spline.h>
+#include <cad/primitive/spline.h>
+
+TEST(EntityBuilderTest, SplineBuilderRemovesCorrespondingWeight) {
+    lc::builder::SplineBuilder builder;
+    builder.setLayer(std::make_shared<const lc::meta::Layer>());
+    builder.setControlPoints({{0, 0}, {1, 1}, {2, 0}});
+    builder.setWeights({1, 2, 1});
+    builder.removeControlPoint(-1);
+    EXPECT_EQ(builder.weights(), (std::vector<double>{1, 2}));
+    EXPECT_EQ(builder.build()->weights(), (std::vector<double>{1, 2}));
+    builder.addControlPoint({3, 0});
+    EXPECT_EQ(builder.weights(), (std::vector<double>{1, 2, 1}));
+}
 
 TEST(EntityBuilderTest, Append) {
     auto storageManager = std::make_shared<lc::storage::StorageManagerImpl>();
