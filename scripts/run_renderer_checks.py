@@ -543,17 +543,18 @@ def kernel_object_targets(build):
     return sorted(path.relative_to(build).as_posix() for path in objects.values())
 
 
-def prebuild_cold_kernel(cmake,build,step):
+def prebuild_cold_kernel(cmake,build,step,workers=None):
     # Intel hosted Mac cold builds can exceed one command's cap. Keep the
     # production target/link intact, but precompile bounded graph-owned chunks.
     # All commands still share the caller's unchanged total profile deadline.
     # The source/host entry point already rejects translated native tuples.
     if sys.platform!='darwin' or platform.machine().lower() not in ('x86_64','amd64'):return
     if not re.search(r'^CMAKE_GENERATOR:INTERNAL=Ninja$',(build/'CMakeCache.txt').read_text(),re.M):return
+    workers=source_parallelism() if workers is None else workers
     objects=kernel_object_targets(build)
     for index in range(0,len(objects),32):
         step([str(cmake),'--build',str(build),'--config','Release','--target',*objects[index:index+32],
-              '--parallel',source_parallelism()],'kernel-part-'+str(index//32+1))
+              '--parallel',workers],'kernel-part-'+str(index//32+1))
 
 
 def source_targets(build):
@@ -1292,7 +1293,8 @@ def build_host_source(args):
     step(command,'configure');observed=library_profile_graph(build,flags,hosts=True);objects=host_object_graph(build,flags)
     if python and 'Python_EXECUTABLE' in sdk and Path(sdk['Python_EXECUTABLE']).resolve()!=Path(observed['python_provider']['executable']).resolve():
         raise ValueError('Host selected a different Python SDK')
-    prebuild_cold_kernel(cmake,build,step)
+    host_workers='6' if args.platform=='MAC-X64' else source_parallelism()
+    prebuild_cold_kernel(cmake,build,step,host_workers)
     libraries=['lckernel','lcviewernoqt','lcviewer_opengl','lcscripting']
     if flags['WITH_PERSISTENCE']:libraries+=['persistence']
     libraries+=['lcluascript'] # Its persistence dependency has its own command cap.
@@ -1307,7 +1309,7 @@ def build_host_source(args):
     # and Lua compilation must not exhaust it before either target finishes.
     # All stages still share the original total profile deadline.
     for name in libraries:
-        step([cmake,'--build',str(build),'--config','Release','--target',name,'--parallel',source_parallelism()],'library-'+name)
+        step([cmake,'--build',str(build),'--config','Release','--target',name,'--parallel',host_workers],'library-'+name)
     # macOS needs the test objects to overlap UI compilation to fit its total
     # profile budget; other platforms retain separate command-capped stages.
     for label,names in (('ui-bindings',['lcui_bindings_objects'] if ui else []),
@@ -1316,15 +1318,15 @@ def build_host_source(args):
             ('hosts',host_names),
             ('tests',test_names if not overlap_tests else [])):
         if names:
-            # The Intel UI-only graph needs two extra workers to finish under its cap.
+            # Intel host profiles use six workers; the UI-only overlap needs eight.
             workers=('8' if args.platform=='MAC-X64' and args.host_kind=='ui' else '6') \
-                if overlap_tests and label=='ui-widgets' else source_parallelism()
+                if overlap_tests and label=='ui-widgets' else host_workers
             step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',workers],label)
     if install:
         # This C archive is installed by TinySpline but is not a CLI link
         # dependency. Build it before freezing binaries/testing; a later ALL
         # build would regenerate kernel build timestamps and relink consumers.
-        step([cmake,'--build',str(build),'--config','Release','--target','tinyspline','--parallel',source_parallelism()],
+        step([cmake,'--build',str(build),'--config','Release','--target','tinyspline','--parallel',host_workers],
             'install-prerequisites')
     artifacts=library_artifacts(build,libraries+(['lcui_bindings_objects','lcui_objects','lcui_widgets_objects'] if ui else [])+host_names+(['lcunittest'] if tests else []),
         types=('STATIC_LIBRARY','SHARED_LIBRARY','OBJECT_LIBRARY','EXECUTABLE'))

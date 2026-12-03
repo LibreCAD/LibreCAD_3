@@ -1053,6 +1053,10 @@ class HostSourceTests(unittest.TestCase):
                 self.assertEqual(1,sum('lcunittest' in targets for targets in builds))
                 command=next(c for c,e in self.commands if '--target' in c and c[c.index('--target')+1]=='lcui_widgets_objects')
                 self.assertEqual(workers,command[command.index('--parallel')+1])
+                for build in (c for c,e in self.commands if '--build' in c):
+                    targets=build[build.index('--target')+1:build.index('--parallel')]
+                    expected=workers if 'lcui_widgets_objects' in targets else ('6' if platform=='MAC-X64' else runner.source_parallelism())
+                    self.assertEqual(expected,build[build.index('--parallel')+1])
 
     def test_cli_installs_move_before_loading_and_preserve_owned_artifacts(self):
         self.args.host_kind='cli';self.args.host_no_persistence=True;self.args.host_install=True
