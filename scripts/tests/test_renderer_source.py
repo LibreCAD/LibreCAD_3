@@ -1042,16 +1042,17 @@ class HostSourceTests(unittest.TestCase):
                     self.assertEqual(['lcluascript','--parallel',runner.source_parallelism()],libraries[0][libraries[0].index('--target')+1:])
 
     def test_macos_profiles_overlap_qt_tests_with_widget_compilation(self):
-        for platform in ('MAC-X64','MAC-ARM64'):
-            with self.subTest(platform=platform),patch.object(runner,'native_platform',return_value=platform):
-                self.args.platform=platform;self.args.host_profile='dual-python';self.args.host_tests='ON';self.commands=[]
+        for platform,kind,workers in (('MAC-X64','both','6'),('MAC-X64','ui','8'),('MAC-ARM64','ui','6')):
+            with self.subTest(platform=platform,kind=kind),patch.object(runner,'native_platform',return_value=platform):
+                self.args.platform=platform;self.args.host_kind=kind
+                self.args.host_profile='dual-python';self.args.host_tests='ON';self.commands=[]
                 self.execute()
                 builds=[c[c.index('--target')+1:c.index('--parallel')] for c,e in self.commands if '--target' in c]
                 widget_build=next(targets for targets in builds if targets[0]=='lcui_widgets_objects')
                 self.assertTrue({'lcunittest','lcviewer_cpu_headercheck'}.issubset(widget_build))
                 self.assertEqual(1,sum('lcunittest' in targets for targets in builds))
                 command=next(c for c,e in self.commands if '--target' in c and c[c.index('--target')+1]=='lcui_widgets_objects')
-                self.assertEqual('6',command[command.index('--parallel')+1])
+                self.assertEqual(workers,command[command.index('--parallel')+1])
 
     def test_cli_installs_move_before_loading_and_preserve_owned_artifacts(self):
         self.args.host_kind='cli';self.args.host_no_persistence=True;self.args.host_install=True

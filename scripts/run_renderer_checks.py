@@ -1316,8 +1316,9 @@ def build_host_source(args):
             ('hosts',host_names),
             ('tests',test_names if not overlap_tests else [])):
         if names:
-            # Six workers keep the macOS combined Ninja step under its cap.
-            workers='6' if overlap_tests and label=='ui-widgets' else source_parallelism()
+            # The Intel UI-only graph needs two extra workers to finish under its cap.
+            workers=('8' if args.platform=='MAC-X64' and args.host_kind=='ui' else '6') \
+                if overlap_tests and label=='ui-widgets' else source_parallelism()
             step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',workers],label)
     if install:
         # This C archive is installed by TinySpline but is not a CLI link
