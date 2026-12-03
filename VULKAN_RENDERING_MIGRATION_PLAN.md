@@ -42,7 +42,7 @@ all60 source tuples (12 per architecture). This is latest-per-tuple proof across
 attempts1/2:59 initial successes plus one unchanged-budget Intel CLI retry, not
 sixty fresh second-attempt executions or pristine first-attempt success.
 
-### Current full-plan implementation — 2026-12-02
+### Current full-plan implementation — 2026-12-03
 
 R2.4 remains provisional and incomplete. A standalone bounded CPU gradient
 module clips prepared fills at stop planes; the frame API owns color encoding
@@ -52,21 +52,27 @@ follow-up removes the work counter from the returned gradient mesh and shares
 one frame-color validator for clear colors and draw encodings. The earlier Mac
 ARM64 source/offscreen profile passed 347 CPU and 30 Metal tests, including
 straight-alpha pixel assertions and nine standalone C++14 header consumers.
-For this API refinement, 267 renderer-source/inventory script tests pass; a
+For this API refinement, 267 renderer-source/inventory script tests passed; a
 fresh local ARM64 CPU build compiles `lcviewernoqt`, its public-header check and
-a standalone C++ gradient/encoding smoke program. The full local CPU target now
+a standalone C++ gradient/encoding smoke program. The full local CPU target
 also builds and passes 347/347 tests after explicitly pairing the installed
 Lua 5.4 headers and library; the default Homebrew discovery had mixed headers
-and libraries. The public-header target passes. The fresh hosted candidate
-`4abe320d` run `47031559973` completed with 58 successful jobs. Three ARM64
-tests-on jobs were cancelled before runner assignment; the Intel Mac Python
-tests-on job reached the final RHI+Python library compile before the 60-minute
-job limit cancelled it. No assertion or compiler failure occurred. To keep all
-checks and the 300-second command / 1,200-second profile limits, split only
-that Intel lane into four Python-profile jobs. Each runs its CPU ID baseline;
-the CPU build-contract lane runs once across the split. Retry the three ARM64
-capacity-cancelled jobs separately. This incomplete run is not five-platform
-proof. Next:
+and libraries. The public-header target passes. Hosted run `47031559973` at
+`4abe320d` completed with 58 successful jobs and three ARM64 tests-on jobs
+cancelled before runner assignment; the Intel Mac Python lane reached the
+final RHI+Python library compile before its job limit. The first split
+candidate `6dc6e2de` run `47044863052` later concluded two Intel Mac Python
+rows with failures. The retained RHI job evidence shows its unchanged
+300-second source-build command timing out at 218/227 tasks; the run was still
+in progress, so it is not a five-platform result. The follow-up CI design runs
+the RHI source build once in a dedicated Intel row, then tests each of the four
+Python profiles through a standalone API that builds its CPU baseline and only
+the selected profile. This removes duplicate RHI builds from the Python jobs
+without changing test IDs, assertions, the 300-second command cap or the
+1,200-second per-profile budget. Local validation now passes 912 script tests
+with 12 expected macOS skips, all five workflow-command fixtures, the 64-case
+renderer inventory, actionlint and `git diff --check`. A fresh 66-job cohort is
+required; the incomplete `47044863052` run is not platform proof. Next:
 broader gradient/stop-edge fixtures, hatch-mask intersection, antialiasing,
 cross-device error certification, widget hosts, caches and application/export
 integration. Legacy remains default; upstream reconciliation stays separate.
@@ -4219,6 +4225,7 @@ the moving documentation is not a version-14 provider pin.
 
 | Date | State | Scope and next action |
 |---|---|---|
+| 2026-12-03 | Isolated Intel Python library tests from the RHI source build | Give the Intel tests-on Python cohort one `source-rhi` row and four `--library-tests` rows. Each library row compiles/tests the CPU baseline plus one selected Python profile; only the dedicated row builds/runs RHI source. Keep all test and failure checks, 300-second command caps and 1,200-second profile budgets unchanged. Local scripts pass 912 tests with 12 expected macOS skips; workflow construction and five-platform inventory checks pass. Hosted run `47044863052` is incomplete and includes two failed Intel split jobs, so publish this candidate to the authorized branch and rerun the full five-platform cohort. Legacy stays default; upstream reconciliation and all acceptance gates remain open. |
 | 2026-12-02 | Refined provisional R2.4 gradient module/API; hosted CI pending | Move gradient preparation behind its own narrow header and CPU implementation; centralize coverage-resolution classification in the frame contract so RHI stencil selection follows one rule. Keep straight-color interpolation separate from fragment-stage premultiplication. Gradient stop/limit, atomic frame append, coverage classification and pixel regressions pass. Mac ARM64 source/offscreen passes 347 CPU tests, 30 Metal RHI tests and nine standalone C++14 header consumers; all 907 repository script tests pass with 12 expected macOS skips. A first hosted attempt caught a missing synthetic straight-alpha shader input; the fixture and digest are fixed, and a fresh five-platform source run is required. Remaining R2.4 gradient/stop-edge fixtures, hatch-mask intersection, antialiasing, widget/application/cache integration, cross-device error proof and all D1–D6/hardware/phase/package/release gates stay open; legacy remains default and upstream reconciliation separate. |
 | 2026-12-02 | Restore resource-generation protocol | The e54f hosted protocol found one failure among 906 tests: the script-mode CMake generation fixture included newly added install commands, which are not scriptable. Move the unchanged install rules after the library declaration; preserve the original generation test and assertions. Retain failed evidence; all 906 local script tests pass with 12 expected macOS skips and fresh five-platform CI is required. Legacy stays default, acceptance gates remain open, limits stay unchanged, and upstream reconciliation stays separate. Exemption: .gitignore retains the generated build-r1 exclusion and two maintained renderer CMake inclusions. |
 | 2026-12-02 | Proposed CLI lifecycle and Unix resources | Combined 3d51-based CLI lifecycle/curl cleanup with installed shader/font discovery relative to Linux and macOS executables. Both ARM64 host/install profiles pass 345 tests; relocated fixture-output, symlink, missing-resource and explicit override checks pass with configured disposable source/build hidden. The original text/no-text comparison changed autoscale and did not establish Mac glyph rendering; see the corrected fixed-view control above. Seven Linux controlled cleanup paths pass. The 3d51 baseline completed 63 source jobs across twelve attempts; fresh hosted CI is required for this candidate. Windows resource behavior, custom layouts, packaged builds and all hardware/phase/release gates remain open. Legacy stays default; upstream reconciliation remains separate. |

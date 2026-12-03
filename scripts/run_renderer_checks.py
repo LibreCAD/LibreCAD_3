@@ -1020,6 +1020,40 @@ def build_library_matrix(args,selected,sdk,parent,tests=True,inputs=None):
     return records
 
 
+def build_library_tests(args):
+    """Run one native Python profile and its CPU parity baseline, without RHI builds."""
+    if (args.platform!=native_platform() or args.library_group!='python' or args.library_profile not in
+            ('cpu-python','legacy-python','dual-python','rhi-python') or args.app or args.build_dir or
+            getattr(args,'provider_prefix',None) or getattr(args,'configuration',None) or getattr(args,'backend',None) or
+            getattr(args,'device',None) or getattr(args,'mode',None) or getattr(args,'expected_qpa',None) or
+            getattr(args,'expected_revision',None) or getattr(args,'expected_arch',None) or
+            getattr(args,'expected_dpr',None) is not None or getattr(args,'expect_failure',None) or
+            getattr(args,'scenario','standard')!='standard' or getattr(args,'background','opaque')!='opaque' or
+            getattr(args,'xvfb_run',None) or getattr(args,'weston',None) or getattr(args,'weston_prefix',None) or
+            getattr(args,'weston_input_tool',None) or getattr(args,'icd_manifest',[]) or
+            getattr(args,'vulkan_validation_manifest',None) or getattr(args,'vulkan_validation_library',None)):
+        raise ValueError('Library tests require one native Python profile and fresh CPU/profile builds only')
+    configuration='cpu-source/'+args.platform+'/cpu/cpu/none/none'
+    selected=inventory.select_case_requirements(inventory.validate_case_manifest(),'R1',configuration)
+    if selected['configuration']['platform']!=native_platform() or selected['configuration']['expected_options']['WITH_UNITTESTS'] is not True:
+        raise ValueError('Python library tests require the native tests-ON CPU baseline')
+    sdk=build_sdk_options(args.cmake_option);helpers=helper_digests();headers=cpu_header_inputs();inputs=production_inputs()
+    cmake=Path(args.cmake or shutil.which('cmake') or '').resolve(strict=True)
+    args.report_dir.mkdir(parents=True,exist_ok=True)
+    directory=Path(tempfile.mkdtemp(prefix='library-tests-',dir=args.report_dir)).resolve()
+    records=build_library_matrix(args,selected,sdk,directory,inputs=inputs)
+    if (helper_digests()!=helpers or cpu_header_inputs()!=headers or production_inputs()!=inputs):
+        raise ValueError('Library tests source/helper/header changed during execution')
+    record=dict(schema_version=1,evidence_kind='r1-python-library-tests',phase_or_platform_accepted=False,
+        runtime_tests_executed=True,configuration=configuration,library_group='python',library_profile=args.library_profile,
+        profiles=records,source_sha256=inputs,cpu_header_sources_sha256=headers,**helpers,
+        cmake=str(cmake),cmake_sha256=sha256(cmake.read_bytes()),profile_budget_seconds=1200,
+        command_timeout_seconds=args.timeout)
+    (directory/'library-tests.json').write_text(json.dumps(record,indent=2)+'\n')
+    print('R1 Python library tests: PASS (CPU baseline + '+args.library_profile+'); '+str(directory),flush=True)
+    return directory
+
+
 CAIRO_IMAGE_FIXTURE = 'unittest/lcviewernoqt/fixtures/image-5x5.png'
 
 
@@ -1929,6 +1963,7 @@ def main():
     scope.add_argument('--rhi-contracts',action='store_true',help='Provisional R1 source/offscreen GTests, not full R1 acceptance')
     scope.add_argument('--build-contracts',action='store_true',help='Provisional R1 CPU CMake cases plus native GTest inspection')
     scope.add_argument('--production-builds',action='store_true',help='Provisional R1 tests-OFF GUI-less library compilation only')
+    scope.add_argument('--library-tests',action='store_true',help='Provisional R1 one Python library profile plus its CPU test baseline; no RHI build')
     scope.add_argument('--host-builds',action='store_true',help='Provisional R1 fresh real UI/CLI source checks; no widget/GPU acceptance')
     parser.add_argument('--host-profile',choices=HOST_PROFILES,help='Required explicit host renderer/Python profile')
     parser.add_argument('--host-kind',choices=('both','ui','cli'),help='Real host selection (default both); never an SDK fallback')
@@ -1942,7 +1977,7 @@ def main():
     parser.add_argument('--library-group',choices=('all','core','python'),default='all',
         help='Required CI partitions cover the full matrix; Python tests repeat the CPU baseline')
     parser.add_argument('--library-profile',choices=('cpu-python','legacy-python','dual-python','rhi-python'),
-        help='Run one Python-enabled profile with its CPU test baseline; only for a split library matrix')
+        help='Select one Python-enabled profile; with --library-tests no RHI target is built')
     parser.add_argument('--configuration',help='Exact manifest configuration ID for R1; no hand-picked case subsets')
     parser.add_argument('--build-dir',type=Path,help='R1 CMake build containing the tested offline shader packages')
     parser.add_argument('--provider-prefix',type=Path,help='Required actual Qt/qsb provider boundary for R1')
@@ -1979,10 +2014,16 @@ def main():
         parser.error('verified virtual Metal is only authorized for R1 --rhi-contracts')
     if args.build_source and not args.rhi_contracts:parser.error('--build-source requires --rhi-contracts')
     if args.library_matrix and not args.build_source:parser.error('--library-matrix requires --build-source')
-    if args.library_group!='all' and not (args.library_matrix or args.production_builds):
-        parser.error('--library-group requires --library-matrix or --production-builds')
-    if args.library_profile is not None and not args.library_matrix:
-        parser.error('--library-profile requires --library-matrix')
+    if args.library_group!='all' and not (args.library_matrix or args.production_builds or args.library_tests):
+        parser.error('--library-group requires a library build scope')
+    if args.library_profile is not None and not (args.library_matrix or args.library_tests):
+        parser.error('--library-profile requires --library-matrix or --library-tests')
+    if args.library_tests:
+        if not args.platform:parser.error('--library-tests requires --platform')
+        if args.library_group!='python' or args.library_profile is None:
+            parser.error('--library-tests requires --library-group python and one --library-profile')
+        if args.generator is None:parser.error('--library-tests requires an explicit native build generator')
+        if args.trace_format!='auto':parser.error('--library-tests does not accept a build trace format')
     if args.host_builds:
         if not args.host_profile:parser.error('--host-builds requires --host-profile')
         if args.host_kind is None:args.host_kind='both'
@@ -1992,15 +2033,15 @@ def main():
         if args.host_tests is None:args.host_tests='ON'
     elif args.host_profile or args.host_tests or args.host_cairo or args.host_kind or args.host_no_persistence or args.host_install:
         parser.error('Host profile/test/Cairo arguments require --host-builds')
-    if args.production_builds or args.host_builds:
+    if args.production_builds or args.host_builds or args.library_tests:
         if not args.platform:parser.error('Production/host builds require --platform')
         if any(getattr(args,k) for k in ('backend','device','mode','provider_prefix','expected_qpa','xvfb_run',
                 'weston','weston_prefix','weston_input_tool','vulkan_validation_manifest','vulkan_validation_library',
                 'icd_manifest','expected_revision','expected_arch','expected_dpr','expect_failure')) or (
                 args.trace_format!='auto' or args.scenario!='standard' or args.background!='opaque'):
             parser.error('Production compilation cannot substitute for graphics/runtime checks')
-    elif args.platform:parser.error('--platform requires --production-builds or --host-builds')
-    if not (args.build_contracts or args.production_builds or args.host_builds):
+    elif args.platform:parser.error('--platform requires a native production, host or library build scope')
+    if not (args.build_contracts or args.production_builds or args.host_builds or args.library_tests):
         for name in ('app','backend','device','mode'):
             if name=='app' and args.build_source:continue
             if getattr(args,name) is None:parser.error('--'+name+' is required for graphics checks')
@@ -2017,6 +2058,9 @@ def main():
             return
         if args.production_builds:
             build_production_libraries(args)
+            return
+        if args.library_tests:
+            build_library_tests(args)
             return
         if args.build_contracts:
             run_build_contracts(args)

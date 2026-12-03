@@ -1586,6 +1586,34 @@ class LibraryMatrixTests(unittest.TestCase):
             runner.build_library_matrix(self.args,self.selected,{},self.root/'invalid-split')
         self.assertEqual([],self.commands)
 
+    def test_standalone_python_api_runs_cpu_parity_without_building_rhi_source(self):
+        self.args.platform='MAC-ARM64';self.args.library_group='python';self.args.library_profile='rhi-python'
+        inputs={'lcviewernoqt/painters/pathgradient.cpp':'fixture'}
+        with patch.object(runner,'native_platform',return_value='MAC-ARM64'), \
+                patch.object(runner,'production_inputs',return_value=inputs), \
+                patch.object(runner,'run_command',side_effect=self.command):
+            directory=runner.build_library_tests(self.args)
+        record=json.loads((directory/'library-tests.json').read_text())
+        self.assertFalse(record['phase_or_platform_accepted']);self.assertTrue(record['runtime_tests_executed'])
+        self.assertEqual('rhi-python',record['library_profile'])
+        self.assertEqual(['cpu','rhi-python'],[row['profile'] for row in record['profiles']])
+        baseline,selected=record['profiles']
+        self.assertEqual(baseline['cpu_ids'],selected['base_cpu_ids'])
+        self.assertEqual(inputs,record['source_sha256'])
+        self.assertTrue(all('lcrenderer_source_checks' not in command and '--rhi-contracts' not in command
+                            for command,_ in self.commands))
+
+    def test_standalone_python_api_rejects_non_native_platform_or_non_python_selection(self):
+        self.args.platform='WIN-X64';self.args.library_group='python';self.args.library_profile='rhi-python'
+        with patch.object(runner,'native_platform',return_value='MAC-ARM64'), \
+                self.assertRaisesRegex(ValueError,'native Python profile'):
+            runner.build_library_tests(self.args)
+        self.args.platform='MAC-ARM64';self.args.library_group='core';self.args.library_profile='rhi-python'
+        with patch.object(runner,'native_platform',return_value='MAC-ARM64'), \
+                self.assertRaisesRegex(ValueError,'native Python profile'):
+            runner.build_library_tests(self.args)
+        self.assertEqual([],self.commands)
+
     def test_tests_on_matrix_retains_and_closes_the_full_cpu_source_map(self):
         original={'lcviewernoqt/painters/hatchrecorder.cpp':'before'}
         with patch.object(runner,'production_inputs',return_value=original),patch.object(runner,'run_command',side_effect=self.command):
@@ -2339,9 +2367,10 @@ class SourceWorkflowTests(unittest.TestCase):
         platforms=[p.strip() for p in re.search(r'(?m)^        platform: \[([^\]]+)\]',self.text).group(1).split(',')]
         scopes=[p.strip() for p in re.search(r'(?m)^        contract_scope: \[([^\]]+)\]',self.text).group(1).split(',')]
         configurations={(p,t,s) for p in platforms for t in ('ON','OFF') for s in scopes}
-        self.assertEqual(60,len(configurations));self.assertEqual(63,len(configurations)-1+4)
+        self.assertEqual(60,len(configurations));self.assertEqual(64,len(configurations)-1+5)
         self.assertIn('platform: MAC-X64\n            tests: ON\n            contract_scope: libraries-python\n            library_profile: all',self.text)
         self.assertIn('R1_LIBRARY_PROFILE: ${{ matrix.library_profile }}',self.text)
+        self.assertIn('library_profile: source-rhi',self.text)
         self.assertEqual(10,sum(s=='cli' for _,_,s in configurations))
         for group in ('libraries-core','libraries-python'):self.assertEqual(10,sum(s==group for _,_,s in configurations))
         self.assertIn("R1_SCOPE: ${{ startsWith(matrix.contract_scope, 'libraries-') && 'libraries' || matrix.contract_scope }}",self.text)
@@ -2393,21 +2422,39 @@ class SourceWorkflowTests(unittest.TestCase):
                 self.assertIn('--library-matrix',commands[1])
                 if platform.startswith('LINUX-'):self.assertNotIn('--library-matrix',commands[2])
 
-    def test_split_intel_python_profiles_keep_assertions_without_repeating_cpu_contracts(self):
+    def test_split_intel_python_profiles_use_the_standalone_library_api(self):
         code=self.text.split('- name: Run selected library or CLI source contracts',1)[1]
         code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n        env:',1)[0])
-        for profile,expected_calls in (('cpu-python',2),('legacy-python',1),('dual-python',1),('rhi-python',1)):
+        for profile in ('cpu-python','legacy-python','dual-python','rhi-python'):
             env=dict(R1_SCOPE='libraries',R1_LIBRARY_GROUP='python',R1_LIBRARY_PROFILE=profile,
                 R1_PLATFORM='MAC-X64',R1_TESTS='ON',QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',
                 R1_LUA_LIBRARY='/lua/lib',R1_BREW_PREFIX='/brew',PATH=os.environ.get('PATH',''))
             with self.subTest(profile=profile),patch.dict(os.environ,env),patch.object(subprocess,'run') as run:
-                exec(compile(code,'split Intel Python source profile','exec'),{})
+                with self.assertRaises(SystemExit) as stopped:
+                    exec(compile(code,'split Intel Python source profile','exec'),{})
+                self.assertEqual(0,stopped.exception.code)
                 commands=[call.args[0] for call in run.call_args_list]
-                self.assertEqual(expected_calls,len(commands))
-                if profile=='cpu-python':self.assertIn('--build-contracts',commands[0])
-                else:self.assertTrue(all('--build-contracts' not in command for command in commands))
-                matrix=[command for command in commands if '--library-matrix' in command]
-                self.assertEqual(1,len(matrix));self.assertEqual(profile,matrix[0][matrix[0].index('--library-profile')+1])
+                self.assertEqual(1,len(commands));command=commands[0]
+                self.assertIn('--library-tests',command);self.assertNotIn('--rhi-contracts',command)
+                self.assertNotIn('--build-contracts',command);self.assertNotIn('--library-matrix',command)
+                self.assertEqual(profile,command[command.index('--library-profile')+1])
+                self.assertEqual('python',command[command.index('--library-group')+1])
+                self.assertEqual('300',command[command.index('--timeout')+1])
+
+    def test_intel_python_cohort_runs_rhi_source_once_and_keeps_library_tests_separate(self):
+        code=self.text.split('- name: Run selected library or CLI source contracts',1)[1]
+        code=textwrap.dedent(code.split('run: |\n',1)[1].split('\n        env:',1)[0])
+        env=dict(R1_SCOPE='libraries',R1_LIBRARY_GROUP='python',R1_LIBRARY_PROFILE='source-rhi',
+            R1_PLATFORM='MAC-X64',R1_TESTS='ON',QT_ROOT_DIR='/provider',R1_LUA_INCLUDE='/lua/include',
+            R1_LUA_LIBRARY='/lua/lib',R1_BREW_PREFIX='/brew',PATH=os.environ.get('PATH',''))
+        with patch.dict(os.environ,env),patch.object(subprocess,'run') as run:
+            with self.assertRaises(SystemExit) as stopped:
+                exec(compile(code,'Intel RHI source profile','exec'),{})
+            self.assertEqual(0,stopped.exception.code)
+            commands=[call.args[0] for call in run.call_args_list]
+        self.assertEqual(2,len(commands));self.assertIn('--build-contracts',commands[0])
+        rhi=commands[1];self.assertIn('--rhi-contracts',rhi);self.assertIn('--build-source',rhi)
+        self.assertNotIn('--library-matrix',rhi);self.assertNotIn('--library-profile',rhi)
 
     def test_tests_off_step_is_compile_only_on_each_native_platform(self):
         code=self.text.split('- name: Run selected library or CLI source contracts',1)[1]
