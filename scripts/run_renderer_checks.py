@@ -1302,19 +1302,23 @@ def build_host_source(args):
     # the entire profile shares the same 1,200-second deadline, including tests.
     host_names=(['librecad']+(['lcui'] if tests else []) if ui else [])+(['luacmdinterface'] if cli else [])
     test_names=['lcunittest','lcviewer_cpu_headercheck'] if tests else []
+    overlap_tests=ui and tests and args.platform.startswith('MAC-')
     # Each independent library retains the command cap; combined cold Python
     # and Lua compilation must not exhaust it before either target finishes.
     # All stages still share the original total profile deadline.
     for name in libraries:
         step([cmake,'--build',str(build),'--config','Release','--target',name,'--parallel',source_parallelism()],'library-'+name)
-    # Build Qt tests with UI widgets so Ninja overlaps their compile work;
-    # linking still waits for the same lcui library.
+    # macOS needs the test objects to overlap UI compilation to fit its total
+    # profile budget; other platforms retain separate command-capped stages.
     for label,names in (('ui-bindings',['lcui_bindings_objects'] if ui else []),
             ('ui-objects',['lcui_objects'] if ui else []),
-            ('ui-widgets',(['lcui_widgets_objects'] if ui else [])+(test_names if ui else [])),
+            ('ui-widgets',(['lcui_widgets_objects'] if ui else [])+(test_names if overlap_tests else [])),
             ('hosts',host_names),
-            ('tests',test_names if not ui else [])):
-        if names:step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',source_parallelism()],label)
+            ('tests',test_names if not overlap_tests else [])):
+        if names:
+            # Six workers keep the macOS combined Ninja step under its cap.
+            workers='6' if overlap_tests and label=='ui-widgets' else source_parallelism()
+            step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',workers],label)
     if install:
         # This C archive is installed by TinySpline but is not a CLI link
         # dependency. Build it before freezing binaries/testing; a later ALL
