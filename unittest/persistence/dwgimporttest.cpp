@@ -1121,6 +1121,72 @@ TEST(DwgImportTest, MpolygonSimpleBoundaryAndEditedFallback) {
     if (asciiPreserved) EXPECT_TRUE(seenPolygon && fill && lineColorWritten && xdir && ydir);
     else EXPECT_FALSE(seenPolygon);
 
+    if (asciiPreserved) {
+        // Keep the same ACI while changing only true color.
+        auto style = lc::meta::MetaInfo::create();
+        for (const auto& entry : *hatch->metaInfo()) style->emplace(entry);
+        (*style)[lc::meta::MetaColor::LCMETANAME()] = std::make_shared<lc::meta::MetaColorTrueColor>(
+            lc::Color(0, 0, 255), 1, "");
+        const auto recolored = hatch->modify(hatch->layer(), style, hatch->block());
+        doc->removeEntity(hatch); doc->insertEntity(recolored);
+        for (const auto type : {lc::persistence::File::LIBDXFRW_DXF_R2004,
+                                lc::persistence::File::LIBDXFRW_DXB_R2004}) {
+            const auto output = tmpPath("mpolygon-recolored");
+            const auto result = lc::persistence::File::exportFile(doc, output, type);
+            ASSERT_TRUE(result.ok); EXPECT_TRUE(result.loss.empty());
+            auto readDoc = newDwgDocument();
+            ASSERT_TRUE(lc::persistence::File::importFile(readDoc, output, lc::persistence::File::LIBDXFRW).ok);
+            const auto entities = readDoc->entityContainer().asVector(); ASSERT_EQ(entities.size(), 1u);
+            const auto readColor = entities[0]->metaInfo<lc::meta::MetaColorTrueColor>(lc::meta::MetaColor::LCMETANAME());
+            ASSERT_TRUE(readColor); EXPECT_EQ(readColor->sourceAci(), 1);
+            EXPECT_EQ(readColor->color().blueI(), 255); EXPECT_EQ(readColor->color().redI(), 0);
+            EXPECT_TRUE(readColor->name().empty());
+            boost::filesystem::remove(output);
+        }
+        doc->removeEntity(recolored); doc->insertEntity(hatch);
+
+        // A named boundary color uses group 430, which the pinned MPOLYGON
+        // reader treats as a fill name. Fall back and report the lost boundary
+        // color while retaining the independent fill.
+        (*style)[lc::meta::MetaColor::LCMETANAME()] = std::make_shared<lc::meta::MetaColorTrueColor>(
+            lc::Color(0, 0, 255), 1, "Edited$Blue");
+        const auto namedColor = hatch->modify(hatch->layer(), style, hatch->block());
+        doc->removeEntity(hatch); doc->insertEntity(namedColor);
+        const auto namedOutput = tmpPath("mpolygon-named-color");
+        const auto namedResult = lc::persistence::File::exportFile(doc, namedOutput, lc::persistence::File::LIBDXFRW_DXF_R2004);
+        ASSERT_TRUE(namedResult.ok);
+        EXPECT_TRUE(std::any_of(namedResult.loss.notes.begin(), namedResult.loss.notes.end(),
+            [](const std::string& note) { return note.find("separate boundary color cannot be retained") != std::string::npos; }));
+        auto namedDoc = newDwgDocument();
+        ASSERT_TRUE(lc::persistence::File::importFile(namedDoc, namedOutput, lc::persistence::File::LIBDXFRW).ok);
+        const auto namedEntities = namedDoc->entityContainer().asVector(); ASSERT_EQ(namedEntities.size(), 1u);
+        const auto namedFill = namedEntities[0]->metaInfo<lc::meta::MetaColorByValue>(lc::meta::MetaColor::LCMETANAME());
+        ASSERT_TRUE(namedFill); EXPECT_EQ(namedFill->color().greenI(), 255); EXPECT_EQ(namedFill->color().blueI(), 0);
+        boost::filesystem::remove(namedOutput);
+        doc->removeEntity(namedColor); doc->insertEntity(hatch);
+
+        // A changed fill must take the reported HATCH fallback, not replay the
+        // source polygon's stale fill color.
+        auto fillStyle = lc::meta::MetaInfo::create();
+        for (const auto& entry : *hatch->metaInfo()) fillStyle->emplace(entry);
+        (*fillStyle)[lc::meta::MetaFillColor::LCMETANAME()] =
+            std::make_shared<lc::meta::MetaFillColor>(lc::Color(255, 0, 0), 90);
+        const auto recoloredFill = hatch->modify(hatch->layer(), fillStyle, hatch->block());
+        doc->removeEntity(hatch); doc->insertEntity(recoloredFill);
+        const auto output = tmpPath("mpolygon-fill-edited");
+        const auto result = lc::persistence::File::exportFile(doc, output, lc::persistence::File::LIBDXFRW_DXF_R2004);
+        ASSERT_TRUE(result.ok);
+        EXPECT_TRUE(std::any_of(result.loss.notes.begin(), result.loss.notes.end(),
+            [](const std::string& note) { return note.find("written as HATCH") != std::string::npos; }));
+        auto readDoc = newDwgDocument();
+        ASSERT_TRUE(lc::persistence::File::importFile(readDoc, output, lc::persistence::File::LIBDXFRW).ok);
+        const auto entities = readDoc->entityContainer().asVector(); ASSERT_EQ(entities.size(), 1u);
+        const auto readColor = entities[0]->metaInfo<lc::meta::MetaColorByValue>(lc::meta::MetaColor::LCMETANAME());
+        ASSERT_TRUE(readColor); EXPECT_EQ(readColor->color().redI(), 255); EXPECT_EQ(readColor->color().greenI(), 0);
+        boost::filesystem::remove(output);
+        doc->removeEntity(recoloredFill); doc->insertEntity(hatch);
+    }
+
     // A planar translation changes the offset while retaining the subtype.
     const auto moved = hatch->move(lc::geo::Coordinate(10, 0, 0));
     ASSERT_NE(moved, nullptr);

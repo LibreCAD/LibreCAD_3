@@ -394,10 +394,12 @@ class MPolygonSnapshot final : public lc::meta::EntityMetaType {
 public:
     struct Vertex { double x, y, bulge; };
     MPolygonSnapshot(const DRW_MPolygon& polygon, const DRW_Hatch& projected,
-                     lc::meta::Block_CSPtr projectedBlock, bool sourceIsDwg)
+                     lc::meta::Block_CSPtr projectedBlock, bool sourceIsDwg,
+                     std::shared_ptr<const lc::meta::MetaFillColor> projectedFill)
         : block(std::move(projectedBlock)), name(polygon.name), solid(polygon.solid), angle(polygon.angle),
           scale(polygon.scale), layer(projected.layer), lineType(projected.lineType),
-          color(projected.color), lineWeight(projected.lWeight), allowElevation(!sourceIsDwg) {
+          color(projected.color), lineWeight(projected.lWeight), allowElevation(!sourceIsDwg),
+          fill(std::move(projectedFill)), color24(projected.color24), colorName(projected.colorName) {
         if (polygon.solid != 1 || polygon.associative != 0 || polygon.isGradient != 0
             || polygon.hstyle != 0 || polygon.hpattern != 1 || polygon.doubleflag != 0
             || !polygon.extData.empty() || !polygon.appData.empty()
@@ -439,6 +441,13 @@ public:
                     double& outputOffsetX, double& outputOffsetY,
                     double& outputElevation,
                     bool& rewriteBoundary) const {
+        const auto currentFill = model->metaInfo<lc::meta::MetaFillColor>(lc::meta::MetaFillColor::LCMETANAME());
+        if (static_cast<bool>(fill) != static_cast<bool>(currentFill) ||
+            (fill && (fill->sourceAci() != currentFill->sourceAci() || !(fill->color() == currentFill->color()))))
+            return false;
+        // The pinned codec treats every MPOLYGON group 430 as a fill name,
+        // including a common-entity color name written before the boundary.
+        if (!hatch.colorName.empty() && hatch.colorName != colorName) return false;
         if (!source || model->block() != block || hatch.name != name || hatch.solid != solid
             || hatch.angle != angle || hatch.scale != scale
             || hatch.layer != layer || hatch.lineType != lineType
@@ -592,6 +601,9 @@ public:
     std::string layer, lineType;
     int color; DRW_LW_Conv::lineWidth lineWeight;
     bool allowElevation;
+    std::shared_ptr<const lc::meta::MetaFillColor> fill;
+    int color24;
+    std::string colorName;
     std::vector<Vertex> vertices;
 };
 } // namespace
@@ -1549,11 +1561,6 @@ void DXFimpl::addHatch(const DRW_Hatch* data) {
                        mf,
                        getBlock(*data)
                                                           );
-        if (polygon) {
-            DRW_Hatch projected;
-            getEntityAttributes(&projected, lcHatch);
-            mf->add(std::make_shared<MPolygonSnapshot>(*polygon, projected, lcHatch->block(), _sourceIsDwg));
-        }
         lcHatch->setPatternName(data->name);
         int solidFlag = data->solid;
 #if !defined(LIBDXFRW_HAS_MPOLYGON_POLYLINE_POLICY)
@@ -1569,6 +1576,12 @@ void DXFimpl::addHatch(const DRW_Hatch* data) {
             polygon->fillColorRgb < 0 && polygon->fillColorName.empty()) {
             const auto fill = icol.intToColor(polygon->fillColorAci);
             if (fill) mf->add(std::make_shared<lc::meta::MetaFillColor>(fill->color(), polygon->fillColorAci));
+        }
+        if (polygon) {
+            DRW_Hatch projected;
+            getEntityAttributes(&projected, lcHatch);
+            const auto fill = lcHatch->metaInfo<lc::meta::MetaFillColor>(lc::meta::MetaFillColor::LCMETANAME());
+            mf->add(std::make_shared<MPolygonSnapshot>(*polygon, projected, lcHatch->block(), _sourceIsDwg, fill));
         }
         LOG_TRACE << "name " << data->name;
         LOG_TRACE << "solid " << solidFlag;
@@ -4688,6 +4701,12 @@ void DXFimpl::writeHatch(const lc::entity::Hatch_CSPtr& h) {
     if (snapshot && _exportVersion > DRW::AC1009 && snapshot->canWrite(_exportVersion)
         && snapshot->replayable(hatch, h, outputOffsetX, outputOffsetY, outputElevation, rewriteBoundary)) {
         DRW_MPolygon polygon(*snapshot->source);
+        // Replay the current entity color: a true-color edit can retain the
+        // same ACI and therefore still qualify for polygon replay.
+        if (hatch.color24 != snapshot->color24 || hatch.colorName != snapshot->colorName) {
+            polygon.color24 = hatch.color24;
+            polygon.colorName = hatch.colorName;
+        }
         // MPOLYGON stores vertices relative to its offset. A planar translation
         // changes the offset, leaving the serialized boundary coordinates intact.
         polygon.xDirX = outputOffsetX;
@@ -4720,8 +4739,9 @@ void DXFimpl::writeHatch(const lc::entity::Hatch_CSPtr& h) {
         const auto fill = h->metaInfo<lc::meta::MetaFillColor>(lc::meta::MetaFillColor::LCMETANAME());
         if (fill) {
             const int sourceAci = fill->sourceAci();
-            const int fillAci = sourceAci > 0 && sourceAci < 256
-                ? sourceAci : icol.colorToInt(fill->color());
+            const auto sourceColor = sourceAci > 0 && sourceAci < 256 ? icol.intToColor(sourceAci) : nullptr;
+            const int fillAci = sourceColor && sourceColor->color() == fill->color()
+                ? sourceAci : icol.colorToInt(fill->color(), 1);
             if (hatch.color != fillAci || hatch.color24 >= 0 || !hatch.colorName.empty()) {
                 const std::string note = "A projected HATCH uses the MPOLYGON fill color; its separate boundary color cannot be retained.";
                 if (std::find(_loss.notes.begin(), _loss.notes.end(), note) == _loss.notes.end())

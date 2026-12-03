@@ -1,12 +1,15 @@
 #include "snapmanagerimpl.h"
 #include <cad/vo/entitycoordinate.h>
 #include <cad/primitive/circle.h>
+#include <cad/primitive/image.h>
+#include <cad/primitive/line.h>
 #include <cad/base/visitor.h>
 #include <cad/base/cadentity.h>
 #include <cad/math/intersect.h>
 #include <cad/meta/layer.h>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace lc;
 using namespace lc::viewer;
@@ -110,8 +113,24 @@ void SnapManagerImpl::setDeviceLocation(int x, int y) {
             if (captr) {
                 // Locale snap points
                 const auto query = lc::geo::Coordinate(location.x(), location.y(), entity.coordinate().z());
+                const auto source = drawable ? drawable->entity() : entity.entity();
+                const bool planarCandidates = std::dynamic_pointer_cast<const lc::entity::Line>(source)
+                    || std::dynamic_pointer_cast<const lc::entity::Image>(source);
                 std::vector<lc::EntityCoordinate> sp = captr->snapPoints(query, _snapConstrain,
-                                                       realDistanceForPixels, 10);
+                    planarCandidates ? std::numeric_limits<double>::infinity() : realDistanceForPixels,
+                    planarCandidates ? std::numeric_limits<int>::max() : 10);
+                if (planarCandidates) {
+                    const auto distance = [&](const lc::EntityCoordinate& p) {
+                        return std::hypot(p.coordinate().x() - location.x(), p.coordinate().y() - location.y());
+                    };
+                    sp.erase(std::remove_if(sp.begin(), sp.end(), [&](const lc::EntityCoordinate& p) {
+                        const double d = distance(p);
+                        return !std::isfinite(d) || d > realDistanceForPixels;
+                    }), sp.end());
+                    std::stable_sort(sp.begin(), sp.end(), [&](const lc::EntityCoordinate& a, const lc::EntityCoordinate& b) {
+                        return distance(a) < distance(b);
+                    });
+                }
                 // When a snappoint was found, emit it
                 if (!sp.empty()) {
                     event::SnapPointEvent snapEvent(sp.at(0).coordinate());

@@ -1041,7 +1041,11 @@ void DocumentCanvas::selectPoint(double x, double y) {
         auto snapable = std::dynamic_pointer_cast<const lc::entity::Snapable>(entity);
 
         if(snapable) {
-            auto nearestPoint = snapable->nearestPointOnEntity(point);
+            const auto line = std::dynamic_pointer_cast<const lc::entity::Line>(entity);
+            const auto image = std::dynamic_pointer_cast<const lc::entity::Image>(entity);
+            const auto nearestPoint = line ? line->nearestPointOnEntityPlanar(point)
+                : image ? image->nearestPointOnPathPlanar(point)
+                        : snapable->nearestPointOnEntity(point);
             auto distance = std::hypot(nearestPoint.x() - point.x(), nearestPoint.y() - point.y());
             //std::cout << nearestPoint << std::endl;
             //std::cout << point << std::endl;
