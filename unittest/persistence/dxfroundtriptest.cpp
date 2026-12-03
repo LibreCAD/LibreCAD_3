@@ -4080,14 +4080,33 @@ TEST(DxfRoundTripTest, RationalSplineKeepsWeightsOnSave) {
     ASSERT_TRUE(unflaggedImport.ok);
     ASSERT_EQ(unflaggedImport.loss.notes.size(), 1u);
     EXPECT_NE(unflaggedImport.loss.notes[0].find("displayed curve"), std::string::npos);
-    ASSERT_TRUE(lc::persistence::File::save(unflagged, output, lc::persistence::File::Type::LIBDXFRW_DXF_R2000));
-    auto unflaggedReopen = newDocument();
-    lc::persistence::File::open(unflaggedReopen, output, lc::persistence::File::Library::LIBDXFRW);
-    lc::entity::Spline_CSPtr unflaggedSpline;
-    for (const auto& entity : unflaggedReopen->entityContainer().asVector())
-        if (auto value = std::dynamic_pointer_cast<const lc::entity::Spline>(entity)) unflaggedSpline = value;
-    ASSERT_NE(unflaggedSpline, nullptr);
-    EXPECT_EQ(unflaggedSpline->weights(), expected);
+    for (auto type : {lc::persistence::File::Type::LIBDXFRW_DXF_R2000,
+                      lc::persistence::File::Type::LIBDXFRW_DXB_R2000}) {
+        ASSERT_TRUE(lc::persistence::File::save(unflagged, output, type));
+        auto unflaggedReopen = newDocument();
+        lc::persistence::File::open(unflaggedReopen, output, lc::persistence::File::Library::LIBDXFRW);
+        lc::entity::Spline_CSPtr unflaggedSpline;
+        for (const auto& entity : unflaggedReopen->entityContainer().asVector())
+            if (auto value = std::dynamic_pointer_cast<const lc::entity::Spline>(entity)) unflaggedSpline = value;
+        ASSERT_NE(unflaggedSpline, nullptr);
+        EXPECT_EQ(unflaggedSpline->weights(), expected);
+        EXPECT_NE(unflaggedSpline->flags() & lc::geo::Spline::RATIONAL, 0);
+    }
+    // A one-ULP difference from 1 is still a non-unit weight.
+    const auto weight = source.find("0.7071067811865476");
+    ASSERT_NE(weight, std::string::npos);
+    source.replace(weight, std::string("0.7071067811865476").size(), "1.0000000000000002");
+    { std::ofstream out(input, std::ios::trunc); out << source; }
+    auto nearUnit = newDocument();
+    ASSERT_TRUE(lc::persistence::File::importFile(nearUnit, input, lc::persistence::File::Library::LIBDXFRW).ok);
+    ASSERT_TRUE(lc::persistence::File::save(nearUnit, output, lc::persistence::File::Type::LIBDXFRW_DXF_R2000));
+    auto nearUnitReopen = newDocument();
+    lc::persistence::File::open(nearUnitReopen, output, lc::persistence::File::Library::LIBDXFRW);
+    lc::entity::Spline_CSPtr nearUnitSpline;
+    for (const auto& entity : nearUnitReopen->entityContainer().asVector())
+        if (auto value = std::dynamic_pointer_cast<const lc::entity::Spline>(entity)) nearUnitSpline = value;
+    ASSERT_NE(nearUnitSpline, nullptr);
+    EXPECT_NE(nearUnitSpline->flags() & lc::geo::Spline::RATIONAL, 0);
     boost::filesystem::remove(input);
     boost::filesystem::remove(output);
 }

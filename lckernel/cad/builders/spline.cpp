@@ -57,6 +57,7 @@ void lc::builder::SplineBuilder::setNormalVector(const lc::geo::Coordinate& norm
 }
 
 void lc::builder::SplineBuilder::addControlPoint(const lc::geo::Coordinate& controlPoint) {
+    if (!_weights.empty() && _weights.size() == _controlPoints.size()) _weights.push_back(1.0);
     _controlPoints.push_back(controlPoint);
 }
 
@@ -115,6 +116,10 @@ void lc::builder::SplineBuilder::setFlags(lc::geo::Spline::splineflag flags) {
 }
 
 void lc::builder::SplineBuilder::removeControlPoint(int index) {
+    if (_weights.size() == _controlPoints.size() && !_weights.empty()) {
+        const auto offset = index < 0 ? static_cast<std::ptrdiff_t>(_weights.size()) + index : index;
+        _weights.erase(_weights.begin() + offset);
+    }
     if(index < 0) {
         _controlPoints.erase(_controlPoints.end() + index);
     }

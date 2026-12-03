@@ -939,6 +939,11 @@ void DXFimpl::addHatch(const DRW_Hatch* data) {
         const bool liftPlane = data->eType != DRW::MPOLYGON
             && data->extPoint.x == 0.0 && data->extPoint.y == 0.0
             && data->extPoint.z == 1.0 && std::isfinite(data->basePoint.z);
+        if (data->eType != DRW::MPOLYGON && !liftPlane) {
+            const std::string note = "HATCH boundary has an unsupported plane; its three-dimensional geometry may not be retained.";
+            if (std::find(_loss.notes.begin(), _loss.notes.end(), note) == _loss.notes.end())
+                _loss.notes.push_back(note);
+        }
         const double planeZ = data->basePoint.z;
         const auto boundaryPoint = [this, liftPlane, data](const DRW_Coord& point) {
             return liftPlane ? lc::geo::Coordinate(point.x, point.y, data->basePoint.z) : coord(point);
@@ -2040,6 +2045,7 @@ void DXFimpl::writeSpline(const lc::entity::Spline_CSPtr& s) {
     }
 
     sp.flags = s->flags();
+    if (!sp.weightlist.empty()) sp.flags |= lc::geo::Spline::RATIONAL;
     sp.nknots = sp.knotslist.size();
     sp.nfit = sp.fitlist.size();
     sp.ncontrol = sp.controllist.size();
@@ -2860,6 +2866,7 @@ void DXFimpl::writeHatch(const lc::entity::Hatch_CSPtr& h) {
     bool planar = !region.loopList().empty();
     bool haveElevation = false;
     bool mixedOrNonfiniteElevation = false;
+    bool unsupportedPlane = false;
     double elevation = 0.0;
     const auto addElevation = [&](double z) {
         if (!std::isfinite(z) || (haveElevation && z != elevation)) {
@@ -2881,6 +2888,10 @@ void DXFimpl::writeHatch(const lc::entity::Hatch_CSPtr& h) {
                     || polyline->extrusionDirection().x() != 0.0
                     || polyline->extrusionDirection().y() != 0.0
                     || polyline->extrusionDirection().z() != 1.0) {
+                    unsupportedPlane = polyline->elevation() != 0.0 || polyline->tickness() != 0.0
+                        || polyline->extrusionDirection().x() != 0.0
+                        || polyline->extrusionDirection().y() != 0.0
+                        || polyline->extrusionDirection().z() != 1.0;
                     planar = false; break;
                 }
                 for (const auto& vertex : polyline->vertex())
@@ -2891,11 +2902,18 @@ void DXFimpl::writeHatch(const lc::entity::Hatch_CSPtr& h) {
             } else if (const auto arc = std::dynamic_pointer_cast<const lc::entity::Arc>(entity)) {
                 if (!addElevation(arc->center().z())) planar = false;
             } else if (const auto ellipse = std::dynamic_pointer_cast<const lc::entity::Ellipse>(entity)) {
-                if (ellipse->majorP().z() != 0.0 || !addElevation(ellipse->center().z()))
+                if (ellipse->majorP().z() != 0.0) {
+                    unsupportedPlane = true;
                     planar = false;
+                } else if (!addElevation(ellipse->center().z())) {
+                    planar = false;
+                }
             } else if (const auto spline = std::dynamic_pointer_cast<const lc::entity::Spline>(entity)) {
                 if (spline->controlPoints().empty()
                     || spline->startTanZ() != 0.0 || spline->endTanZ() != 0.0) {
+                    unsupportedPlane = spline->startTanZ() != 0.0 || spline->endTanZ() != 0.0
+                        || std::any_of(spline->fitPoints().begin(), spline->fitPoints().end(),
+                            [](const lc::geo::Coordinate& point) { return point.z() != 0.0; });
                     planar = false; break;
                 }
                 for (const auto& point : spline->controlPoints())
@@ -2927,6 +2945,11 @@ void DXFimpl::writeHatch(const lc::entity::Hatch_CSPtr& h) {
         _loss.notes.push_back(
             "HATCH boundary elevation varies or is nonfinite; the output "
             "cannot preserve its three-dimensional boundary.");
+    }
+    if (unsupportedPlane) {
+        const std::string note = "HATCH boundary has an unsupported plane; its three-dimensional geometry may not be retained.";
+        if (std::find(_loss.notes.begin(), _loss.notes.end(), note) == _loss.notes.end())
+            _loss.notes.push_back(note);
     }
     if (!dxfW->writeHatch(&hatch)) {
         LOG_ERROR << "libdxfrw refused HATCH " << hatch.name;

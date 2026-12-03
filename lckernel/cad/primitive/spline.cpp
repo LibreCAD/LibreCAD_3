@@ -214,14 +214,18 @@ CADEntity_CSPtr Spline::scale(const geo::Coordinate& scale_center, const geo::Co
 }
 
 CADEntity_CSPtr Spline::mirror(const geo::Coordinate& axis1, const geo::Coordinate& axis2) const {
+    const auto direction = axis2 - axis1;
+    // A zero-length axis has no reflection direction. Keep the entity intact.
+    if (std::fpclassify(direction.x()) == FP_ZERO && std::fpclassify(direction.y()) == FP_ZERO
+        && std::fpclassify(direction.z()) == FP_ZERO)
+        return modify(layer(), metaInfo(), block());
     const bool planarAxis = axis1.z() == axis2.z();
     const auto reflectPoint = [&axis1, &axis2, planarAxis](const geo::Coordinate& point) {
         if (!planarAxis) return point.mirror(axis1, axis2);
         const auto mapped = geo::Coordinate(point.x(), point.y(), axis1.z()).mirror(axis1, axis2);
         return geo::Coordinate(mapped.x(), mapped.y(), point.z());
     };
-    const auto reflectVector = [&axis1, &axis2, planarAxis](const geo::Coordinate& vector) {
-        const auto direction = axis2 - axis1;
+    const auto reflectVector = [&direction, planarAxis](const geo::Coordinate& vector) {
         const auto mapped = (planarAxis ? geo::Coordinate(vector.x(), vector.y(), 0.0) : vector)
             .mirror(geo::Coordinate(0, 0, 0), direction);
         return planarAxis ? geo::Coordinate(mapped.x(), mapped.y(), vector.z()) : mapped;

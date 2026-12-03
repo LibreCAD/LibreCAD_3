@@ -2,6 +2,7 @@
 #include "cad/geometry/geobezier.h"
 #include "cad/geometry/geobezierbase.h"
 #include "cad/geometry/geobeziercubic.h"
+#include "cad/primitive/spline.h"
 
 #include "cad/math/intersectionhandler.h"
 #include "cad/geometry/geovector.h"
@@ -194,4 +195,42 @@ TEST(SPLINE, SPLINELINE) {
     auto result = lc::maths::Intersection::splineLine(spline_, line).size();
 
     ASSERT_EQ(result, expectedres);
+}
+
+TEST(SPLINE, MirrorWithZeroLengthAxisPreservesEntity) {
+    using lc::geo::Coordinate;
+    const std::vector<Coordinate> controls{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}};
+    const std::vector<Coordinate> fit{{2, 3, 4}, {6, 7, 8}};
+    const std::vector<double> knots{0, 0, 0, 1, 1, 1};
+    const std::vector<double> weights{1, 2, 1};
+    const lc::entity::Spline source(controls, knots, fit, 2, false, 0.01,
+                                    1, 2, 3, 4, 5, 6, 0, 0, 1,
+                                    lc::geo::Spline::RATIONAL, nullptr, nullptr, nullptr, weights);
+    const Coordinate axis(10, 20, 30);
+    const auto result = std::dynamic_pointer_cast<const lc::entity::Spline>(source.mirror(axis, axis));
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->id(), source.id());
+    ASSERT_EQ(result->controlPoints().size(), controls.size());
+    ASSERT_EQ(result->fitPoints().size(), fit.size());
+    for (std::size_t i = 0; i < controls.size(); ++i) {
+        EXPECT_DOUBLE_EQ(result->controlPoints()[i].x(), controls[i].x());
+        EXPECT_DOUBLE_EQ(result->controlPoints()[i].y(), controls[i].y());
+        EXPECT_DOUBLE_EQ(result->controlPoints()[i].z(), controls[i].z());
+    }
+    for (std::size_t i = 0; i < fit.size(); ++i) {
+        EXPECT_DOUBLE_EQ(result->fitPoints()[i].x(), fit[i].x());
+        EXPECT_DOUBLE_EQ(result->fitPoints()[i].y(), fit[i].y());
+        EXPECT_DOUBLE_EQ(result->fitPoints()[i].z(), fit[i].z());
+    }
+    EXPECT_EQ(result->knotPoints(), knots);
+    EXPECT_EQ(result->weights(), weights);
+    EXPECT_DOUBLE_EQ(result->startTanX(), 1);
+    EXPECT_DOUBLE_EQ(result->startTanY(), 2);
+    EXPECT_DOUBLE_EQ(result->startTanZ(), 3);
+    EXPECT_DOUBLE_EQ(result->endTanX(), 4);
+    EXPECT_DOUBLE_EQ(result->endTanY(), 5);
+    EXPECT_DOUBLE_EQ(result->endTanZ(), 6);
+    EXPECT_DOUBLE_EQ(result->nX(), 0);
+    EXPECT_DOUBLE_EQ(result->nY(), 0);
+    EXPECT_DOUBLE_EQ(result->nZ(), 1);
 }

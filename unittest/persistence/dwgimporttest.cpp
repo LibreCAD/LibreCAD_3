@@ -430,6 +430,49 @@ TEST(DwgImportTest, DwgIsRefusedWhenTheBuildHasNoReader) {
 
 #endif
 
+TEST(DwgImportTest, TiltedHatchPlaneReportsImportLoss) {
+    const auto input = tmpPath("tilted-hatch-plane");
+    {
+        std::ofstream f(input);
+        ASSERT_TRUE(f.good());
+        f << "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n0\nENDSEC\n"
+             "0\nSECTION\n2\nENTITIES\n0\nHATCH\n5\n55\n100\nAcDbEntity\n8\n0\n"
+             "100\nAcDbHatch\n10\n0\n20\n0\n30\n3\n210\n0\n220\n1\n230\n0\n"
+             "2\nSOLID\n70\n1\n71\n0\n91\n1\n92\n0\n93\n1\n"
+             "72\n1\n10\n1\n20\n2\n11\n4\n21\n2\n"
+             "97\n0\n75\n0\n76\n1\n78\n0\n98\n0\n0\nENDSEC\n0\nEOF\n";
+        ASSERT_TRUE(f.good());
+    }
+    auto doc = newDwgDocument();
+    const auto result = lc::persistence::File::importFile(doc, input, lc::persistence::File::LIBDXFRW);
+    ASSERT_TRUE(result.ok);
+    EXPECT_TRUE(std::any_of(result.loss.notes.begin(), result.loss.notes.end(), [](const std::string& note) {
+        return note.find("HATCH boundary has an unsupported plane") != std::string::npos;
+    }));
+    boost::filesystem::remove(input);
+}
+
+TEST(DwgImportTest, TiltedHatchEllipseReportsExportLoss) {
+    using lc::geo::Coordinate;
+    auto doc = newDwgDocument();
+    auto hatch = std::make_shared<lc::entity::Hatch>(doc->layerByName("0"), nullptr, nullptr);
+    const auto ellipse = std::make_shared<lc::entity::Ellipse>(Coordinate(1, 2, 3), Coordinate(2, 0, 1),
+        1.0, 0.0, 3.0, false, doc->layerByName("0"));
+    lc::geo::Region region;
+    region.addLoop(lc::geo::Loop({ellipse}));
+    hatch->setRegion(region);
+    hatch->setPatternName("SOLID");
+    hatch->setSolid(true);
+    doc->insertEntity(hatch);
+    const auto output = tmpPath("tilted-hatch-ellipse");
+    const auto result = lc::persistence::File::exportFile(doc, output, lc::persistence::File::LIBDXFRW_DXF_R2000);
+    ASSERT_TRUE(result.ok);
+    EXPECT_TRUE(std::any_of(result.loss.notes.begin(), result.loss.notes.end(), [](const std::string& note) {
+        return note.find("HATCH boundary has an unsupported plane") != std::string::npos;
+    }));
+    boost::filesystem::remove(output);
+}
+
 TEST(DwgImportTest, ElevatedLineEdgeHatchRoundTrip) {
     const std::string input = tmpPath("elevated-line-hatch");
     {
