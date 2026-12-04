@@ -1,5 +1,6 @@
 #pragma once
 #include "pathcommand.h"
+#include "pathgradient.h"
 #include "renderlimits.h"
 
 namespace lc { namespace viewer { namespace render {
@@ -7,10 +8,6 @@ enum class FillRule { EvenOdd, NonZero };
 struct FillLimits {
     std::size_t vertices = MaxFrameElements, work = 4*MaxFrameElements;
 };
-struct GradientStop { double offset = 0; std::array<double,4> rgba{{0,0,0,1}}; };
-struct LinearGradient { Point start{}, end{}; std::vector<GradientStop> stops; }; // physical axis, straight SDR channels
-LinearGradient prepareLinearGradient(const LinearGradient& gradient, std::size_t stopLimit = 1024);
-std::array<double,4> sampleGradient(const LinearGradient& prepared, Point physicalPoint);
 struct PreparedFill {
     PaintState state;
     FillRule rule = FillRule::EvenOdd;

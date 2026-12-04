@@ -10,6 +10,44 @@ namespace {
 void check(bool ok, const char* code) {
     if (!ok) throw std::invalid_argument(code);
 }
+bool same(Point a, Point b) { return a.x == b.x && a.y == b.y; }
+Point sub(Point a, Point b) { return {a.x - b.x, a.y - b.y}; }
+double dot(Point a, Point b) { return a.x * b.x + a.y * b.y; }
+void valid(Point p) {
+    for (double v : {p.x, p.y}) check(std::isfinite(v) && std::abs(v) <= 1e9 &&
+                                      (v == 0 || std::abs(v) >= 1e-80), "precision-limit");
+}
+bool validateGradient(const LinearGradient& gradient, std::size_t stopLimit) {
+    check(stopLimit <= 1024, "invalid-limits");
+    check(gradient.stops.size() <= stopLimit, "gradient-stop-limit");
+    check(!gradient.stops.empty(), "empty-gradient");valid(gradient.start);valid(gradient.end);
+    check(!same(gradient.start, gradient.end), "degenerate-gradient");
+    bool ordered = true;double previous = 0;
+    for (const auto& stop : gradient.stops) {
+        check(std::isfinite(stop.offset) && stop.offset >= 0 && stop.offset <= 1, "invalid-gradient-stop");
+        for (double channel : stop.rgba) check(std::isfinite(channel) && channel >= 0 && channel <= 1,
+                                               "invalid-gradient-stop");
+        ordered &= previous <= stop.offset;previous = stop.offset;
+    }
+    return ordered;
+}
+void sortStops(LinearGradient& gradient) {
+    // Bounded stable insertion sort avoids library-dependent sort fallbacks.
+    for (std::size_t i = 1; i < gradient.stops.size(); ++i)
+        for (std::size_t j = i; j > 0 && gradient.stops[j].offset < gradient.stops[j-1].offset; --j)
+            std::swap(gradient.stops[j], gradient.stops[j-1]);
+}
+std::array<double,4> sampleStops(const LinearGradient& gradient, Point point) {
+    const auto axis = sub(gradient.end, gradient.start), p = sub(point, gradient.start);
+    const double t = dot(p, axis) / dot(axis, axis);check(std::isfinite(t), "precision-limit");
+    const auto right = std::upper_bound(gradient.stops.begin(), gradient.stops.end(), t,
+        [](double value, const GradientStop& stop) { return value < stop.offset; });
+    if (right == gradient.stops.begin()) return right->rgba;
+    if (right == gradient.stops.end()) return gradient.stops.back().rgba;
+    const auto& a = *(right-1);const auto& b = *right;const double f = (t-a.offset)/(b.offset-a.offset);
+    std::array<double,4> color;for (unsigned i = 0; i < 4; ++i) color[i] = a.rgba[i]*(1-f)+b.rgba[i]*f;
+    return color;
+}
 struct Segment {
     double low, high;
     std::array<double,4> start, end;
@@ -25,6 +63,21 @@ std::array<double,4> colorAt(const Segment& segment, double t) {
     }
     return color;
 }
+}
+
+LinearGradient prepareLinearGradient(const LinearGradient& gradient, std::size_t stopLimit) {
+    const bool ordered = validateGradient(gradient, stopLimit);auto prepared = gradient;
+    if (!ordered) sortStops(prepared);
+    return prepared;
+}
+
+std::array<double,4> sampleGradient(const LinearGradient& prepared, Point point) {
+    // Validate mutable snapshots; sorted input needs no copy, unsorted input one.
+    const bool ordered = validateGradient(prepared, 1024);valid(point);
+    if (ordered) return sampleStops(prepared, point);
+    auto sorted = prepared;
+    sortStops(sorted);
+    return sampleStops(sorted, point);
 }
 
 GradientMesh prepareGradientFill(const PreparedFill& fill, GradientMeshLimits limits) {
