@@ -1327,8 +1327,8 @@ def build_host_source(args):
             ('hosts',host_names),
             ('tests',test_names if not overlap_tests else [])):
         if names:
-            # Intel host builds use ten workers; the combined UI/test step uses ten too.
-            workers=('10' if args.platform=='MAC-X64' else '6') \
+            # Intel Mac widget and test objects need twelve workers to fit one command cap.
+            workers=('12' if args.platform=='MAC-X64' else '6') \
                 if overlap_tests and label=='ui-widgets' else host_workers
             step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',workers],label)
     if install:
