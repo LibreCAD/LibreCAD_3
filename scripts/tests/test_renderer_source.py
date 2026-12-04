@@ -174,7 +174,7 @@ class SourceBuildTests(unittest.TestCase):
         root=inventory.REPO_ROOT
         source=(root/'unittest/lcviewernoqt/testregionrecorder.cpp').read_text()
         names=set(re.findall(r'TEST\(CpuRegionRecorderTest,\s*(\w+)\)',source))
-        self.assertEqual(19,len(names))
+        self.assertEqual(20,len(names))
         self.assertIn('EllipseAxesValidateBeforeAnyRegionBoundaryOrPreparedInkEscapes',names)
         self.assertIn('AnalyticEndpointClosureIsPanInvariantButRealGapsStillReject',names)
         self.assertIn('RecordedRegionPreparationPreservesCertificatesBudgetsAndIndependentTileState',names)
