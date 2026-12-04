@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "painters/regiongeometry.h"
+#include "painters/regiongradient.h"
 #include "painters/regionhatch.h"
 #include "painters/pathhatchtile.h"
 #include "painters/pathrecorder.h"
@@ -279,6 +280,13 @@ TEST(CpuRegionRecorderTest, EmptyRegionsValidatePaintAndGradientSnapshotsStayOwn
     EXPECT_TRUE(prepareRegionHatch(empty,pattern()).ink.triangles.empty());PaintState bad;bad.rgba[0]=2;
     EXPECT_EQ("invalid-color",error([&]{recordRegion(empty,bad);}));
     LinearGradient g;g.end={10,0};g.stops={{0,{{1,0,0,1}}},{1,{{0,0,1,1}}}};
-    const auto f=prepareRegionFill(region(),{},FillRule::EvenOdd,{},g);g.stops.clear();
-    EXPECT_TRUE(f.hasGradient);EXPECT_EQ((std::array<double,4>{{.5,0,.5,1}}),sampleGradient(f.gradient,{5,5}));
+    const auto f=prepareRegionGradientFill(region(),g);g.stops.clear();
+    EXPECT_FALSE(f.fill.triangles.empty());EXPECT_EQ((std::array<double,4>{{.5,0,.5,1}}),sampleGradient(f.gradient,{5,5}));
+}
+TEST(CpuRegionRecorderTest, RegionGradientPreparationChargesRecordingAndFillWorkTogether) {
+    LinearGradient gradient;gradient.end={10,0};gradient.stops={{0,{{1,0,0,1}}},{1,{{0,0,1,1}}}};
+    const auto regionPath=recordRegion(region());const auto prepared=prepareRegionGradientFill(regionPath,gradient);
+    ASSERT_FALSE(prepared.fill.triangles.empty());EXPECT_GE(prepared.fill.visited,regionPath.visited);
+    FillLimits limits;limits.work=prepared.fill.visited-1;
+    EXPECT_EQ("fill-work-limit",error([&]{prepareRegionGradientFill(regionPath,gradient,FillRule::EvenOdd,limits);}));
 }

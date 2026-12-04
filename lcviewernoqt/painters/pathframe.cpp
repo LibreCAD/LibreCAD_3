@@ -84,12 +84,13 @@ void appendSolid(Frame& frame, const std::vector<std::array<Point,3>>& triangles
     publish(frame, vertices, Coverage::Union, ColorEncoding::Premultiplied);
 }
 
-void appendGradient(Frame& frame, const PreparedFill& fill) {
+void appendGradient(Frame& frame, const PreparedGradientFill& prepared) {
+    const auto& fill = prepared.fill;
     validatePaint(fill.state, fill.positionBound);
     if (fill.triangles.empty()) return;
     validateAppendTarget(frame, fill.state);
 
-    const auto mesh = prepareGradientFill(fill, {MaxFrameElements - frame.vertices.size(), MaxFrameElements});
+    const auto mesh = prepareGradientMesh(prepared, {MaxFrameElements - frame.vertices.size(), MaxFrameElements});
     const double bound = std::nextafter(fill.positionBound + mesh.positionBound,
                                         std::numeric_limits<double>::infinity());
     std::vector<Vertex> vertices;
@@ -114,8 +115,11 @@ void PreparedFrameBuilder::append(const PreparedStroke& stroke) {
 }
 
 void PreparedFrameBuilder::append(const PreparedFill& fill) {
-    if (fill.hasGradient) appendGradient(frame_, fill);
-    else appendSolid(frame_, fill.triangles, fill.state, fill.positionBound);
+    appendSolid(frame_, fill.triangles, fill.state, fill.positionBound);
+}
+
+void PreparedFrameBuilder::append(const PreparedGradientFill& fill) {
+    appendGradient(frame_, fill);
 }
 
 Frame PreparedFrameBuilder::finish() && {

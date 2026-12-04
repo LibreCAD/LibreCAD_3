@@ -21,10 +21,6 @@ RecordedRegion recordRegion(const lc::geo::Region& region, const PaintState& sta
                             RegionLimits limits = {});
 PreparedFill prepareRegionFill(const RecordedRegion& region, FillRule rule = FillRule::EvenOdd,
                                FillLimits limits = {});
-PreparedFill prepareRegionFill(const RecordedRegion& region, FillRule rule, FillLimits limits,
-                               const LinearGradient& gradient);
 PreparedFill prepareRegionFill(const lc::geo::Region& region, const PaintState& state = {},
                                FillRule rule = FillRule::EvenOdd, FillLimits limits = {});
-PreparedFill prepareRegionFill(const lc::geo::Region& region, const PaintState& state,
-                               FillRule rule, FillLimits limits, const LinearGradient& gradient);
 }}}

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace lc { namespace viewer { namespace render {
 namespace {
@@ -80,26 +81,45 @@ std::array<double,4> sampleGradient(const LinearGradient& prepared, Point point)
     return sampleStops(sorted, point);
 }
 
-GradientMesh prepareGradientFill(const PreparedFill& fill, GradientMeshLimits limits) {
+PreparedGradientFill prepareGradientFill(const PathCommand& command, const LinearGradient& gradient,
+                                         FillRule rule, FillLimits limits, double inputPositionBound) {
+    check(std::isfinite(inputPositionBound) && inputPositionBound >= 0 && inputPositionBound <= 1.0/64,
+          "invalid-boundary-error");
+    check(rule == FillRule::EvenOdd || rule == FillRule::NonZero, "invalid-fill-rule");
+    check(limits.vertices <= MaxFrameElements && limits.work <= 4*MaxFrameElements, "invalid-limits");
+    const auto n = gradient.stops.size();
+    check(n <= limits.work, "fill-work-limit");
+    check(n <= 1024, "gradient-stop-limit");
+    // Bound validation and insertion sorting before copying or sorting the stops.
+    const std::size_t work = n * (n + 3) / 2;
+    check(work <= limits.work, "fill-work-limit");
+    limits.work -= work;
+    auto prepared = prepareLinearGradient(gradient);
+    auto fill = prepareFill(command, rule, limits, inputPositionBound);
+    fill.visited += work;
+    return {std::move(fill), std::move(prepared)};
+}
+
+GradientMesh prepareGradientMesh(const PreparedGradientFill& prepared, GradientMeshLimits limits) {
     GradientMesh mesh;
+    const auto& fill = prepared.fill;
     check(limits.vertices <= MaxFrameElements && limits.work <= MaxFrameElements, "invalid-gradient-limits");
     check(std::isfinite(fill.positionBound) && fill.positionBound >= 0 && fill.positionBound <= .25,
           "invalid-position-bound");
     check(fill.triangles.size() <= MaxFrameElements / 3, "vertex-limit");
     if (fill.triangles.empty()) return mesh;
-    check(fill.hasGradient, "missing-gradient");
 
     std::size_t work = 0;
     const auto charge = [&](std::size_t count = 1) {
         check(count <= limits.work - work, "gradient-work-limit");
         work += count;
     };
-    const auto stopCount = fill.gradient.stops.size();
+    const auto stopCount = prepared.gradient.stops.size();
     check(stopCount > 0, "empty-gradient");
     check(stopCount <= 1024, "gradient-stop-limit");
     charge(stopCount * (stopCount + 3) / 2); // Validation and bounded insertion sorting.
 
-    const auto gradient = prepareLinearGradient(fill.gradient);
+    const auto gradient = prepareLinearGradient(prepared.gradient);
     const double dx = gradient.end.x - gradient.start.x;
     const double dy = gradient.end.y - gradient.start.y;
     const double length = std::hypot(dx, dy);

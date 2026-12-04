@@ -265,10 +265,11 @@ class SourceBuildTests(unittest.TestCase):
             'pathgeometry_curve.h':('CurveLimits','flatten'),
             'pathstroke.h':('StrokeStyle','prepareStroke','prepareStrokes'),
             'pathfill.h':('FillRule','prepareFill'),
-            'pathgradient.h':('GradientStop','LinearGradient','prepareLinearGradient','sampleGradient','prepareGradientFill'),
+            'pathgradient.h':('GradientStop','LinearGradient','PreparedGradientFill','prepareLinearGradient','sampleGradient','prepareGradientFill','prepareGradientMesh'),
             'pathhatch.h':('HatchFamily','prepareHatch'),
             'pathhatchtile.h':('HatchTile','prepareTiledHatch'),
             'regiongeometry.h':('RecordedRegion','recordRegion','prepareRegionFill'),
+            'regiongradient.h':('prepareRegionGradientFill',),
             'regionhatch.h':('prepareRegionHatch',),
         }
         cmake=(root/'lcviewernoqt/CMakeLists.txt').read_text()
@@ -277,7 +278,7 @@ class SourceBuildTests(unittest.TestCase):
             self.assertIn('painters/'+header,runner.CPU_PUBLIC_HEADERS)
             self.assertIn('painters/'+header,cmake)
             for name in api:self.assertIn(name,source)
-        for source in ('pathhatch.cpp','hatchtiler.cpp','cadentitypath.cpp','hatchrecorder.cpp','regiongeometry.cpp'):
+        for source in ('pathhatch.cpp','hatchtiler.cpp','cadentitypath.cpp','hatchrecorder.cpp','regiongeometry.cpp','regiongradient.cpp'):
             self.assertIn('painters/'+source,cmake)
         pathfill=(root/'lcviewernoqt/painters/pathfill.h').read_text()
         pathstroke=(root/'lcviewernoqt/painters/pathstroke.h').read_text()
@@ -296,17 +297,26 @@ class SourceBuildTests(unittest.TestCase):
             self.assertIn('#include "renderlimits.h"',(root/'lcviewernoqt/painters'/header).read_text())
         self.assertNotIn('#include "pathcommand.h"',transform)
         self.assertIn('#include "pathcommand.h"',pathfill+pathstroke)
-        self.assertIn('#include "pathgradient.h"',pathfill)
+        self.assertNotIn('#include "pathgradient.h"',pathfill)
+        pathgradient=(root/'lcviewernoqt/painters/pathgradient.h').read_text()
+        self.assertIn('#include "pathfill.h"',pathgradient)
+        self.assertNotIn('hasGradient',pathfill)
+        self.assertNotIn('LinearGradient',pathfill)
         self.assertNotIn('prepareLinearGradient',pathfill)
         self.assertNotIn('pathrecorder.h',pathfill+pathstroke)
         curve=(root/'lcviewernoqt/painters/pathgeometry_curve.h').read_text()
         self.assertIn('#include "pathcommand.h"',curve)
         self.assertNotIn('pathrecorder.h',curve)
-        self.assertIn('#include "pathrecorder.h"',(root/'lcviewernoqt/painters/pathgeometry.h').read_text())
+        umbrella=(root/'lcviewernoqt/painters/pathgeometry.h').read_text()
+        self.assertIn('#include "pathrecorder.h"',umbrella)
+        self.assertIn('#include "regiongradient.h"',umbrella)
         for name in ('pathfill.cpp','pathstroke.cpp'):
             self.assertIn('#include "pathgeometry_curve.h"',(root/'lcviewernoqt/painters'/name).read_text())
-        self.assertIn('const LinearGradient&',pathfill+region)
+        self.assertIn('const LinearGradient&',pathgradient)
+        self.assertNotIn('LinearGradient',region)
         self.assertNotIn('const LinearGradient*',pathfill+region)
+        self.assertIn('pathgradient.h',(root/'lcviewernoqt/painters/regiongradient.h').read_text())
+        self.assertIn('regiongeometry.h',(root/'lcviewernoqt/painters/regiongradient.h').read_text())
         self.assertNotIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathfill.cpp').read_text())
         self.assertIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathhatch.cpp').read_text())
         self.assertNotIn('HatchTile', (root/'lcviewernoqt/painters/pathhatch.h').read_text())
@@ -315,6 +325,7 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('pathhatchtile.h',regionhatch)
         self.assertIn('regiongeometry.h',regionhatch)
         self.assertIn('painters/regionhatch.cpp',cmake)
+        self.assertIn('painters/regiongradient.cpp',cmake)
         self.assertIn('#include "cadentitypath_p.h"',
                       (root/'lcviewernoqt/painters/regiongeometry.cpp').read_text())
         for test in (root/'unittest/lcviewernoqt/testhatchrecorder.cpp',
@@ -322,7 +333,10 @@ class SourceBuildTests(unittest.TestCase):
                      root/'unittest/lcviewernoqt/testregionrecorder.cpp',
                      root/'unittest/persistence/hatchcatalogtest.cpp'):
             self.assertIn('#include "painters/pathrecorder.h"',test.read_text())
-        self.assertIn('FillRule::EvenOdd,{},gradient)', (root/'lcrenderer/rhi/tests/buildtest.cpp').read_text())
+        self.assertIn('prepareGradientFill(recorder.commands()[0],gradient)',
+                      (root/'lcrenderer/rhi/tests/buildtest.cpp').read_text())
+        self.assertIn('#include "painters/pathgradient.h"',
+                      (root/'lcrenderer/rhi/tests/buildtest.cpp').read_text())
 
     def test_r2_2_owner_selected_points_and_continuity_keep_ordinary_regressions(self):
         source=(inventory.REPO_ROOT/'unittest/lcviewernoqt/testpathrecorder.cpp').read_text()
@@ -407,6 +421,7 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('build_contract::pinnedFixture',source)
         self.assertIn('"spline"',source)
         self.assertIn('painters/pathgeometry.h',runner.CPU_PUBLIC_HEADERS)
+        self.assertIn('painters/regiongradient.h',runner.CPU_PUBLIC_HEADERS)
         self.assertIn('painters/pathframe.h',runner.CPU_PUBLIC_HEADERS)
         self.assertIn('painters/pathgradient.h',runner.CPU_PUBLIC_HEADERS)
 

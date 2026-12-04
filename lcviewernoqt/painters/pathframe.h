@@ -4,6 +4,7 @@
 namespace lc { namespace viewer { namespace render {
 struct PreparedStroke;
 struct PreparedFill;
+struct PreparedGradientFill;
 
 // Builds ordered fills/strokes as one coverage domain per command. Unsupported
 // antialiasing fails rather than being silently discarded.
@@ -13,6 +14,7 @@ public:
     PreparedFrameBuilder(int width, int height, std::array<float,4> clear = {{0,0,0,1}});
     void append(const PreparedStroke& stroke);
     void append(const PreparedFill& fill);
+    void append(const PreparedGradientFill& fill);
     Frame finish() &&;
 private:
     Frame frame_;

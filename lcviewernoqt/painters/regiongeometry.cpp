@@ -108,17 +108,15 @@ void chargeRegion(const RecordedRegion& input,std::size_t vertices,std::size_t& 
     check(vertices<=MaxFrameElements && work<=4*MaxFrameElements,"invalid-limits");
     check(input.visited<=work,"region-work-limit");work-=input.visited;
 }
-PreparedFill prepareRegionFillImpl(const RecordedRegion& input,FillRule rule,FillLimits limits,
-                                   const LinearGradient* gradient) {
+PreparedFill prepareRegionFillImpl(const RecordedRegion& input,FillRule rule,FillLimits limits) {
     chargeRegion(input,limits.vertices,limits.work);
-    auto out=gradient?prepareFill(input.boundary,rule,limits,*gradient,input.positionBound):
-                      prepareFill(input.boundary,rule,limits,input.positionBound);
+    auto out=prepareFill(input.boundary,rule,limits,input.positionBound);
     out.visited+=input.visited;return out;
 }
 PreparedFill prepareRegionFillImpl(const lc::geo::Region& region,const PaintState& state,FillRule rule,
-                                   FillLimits limits,const LinearGradient* gradient) {
+                                   FillLimits limits) {
     RegionLimits recording;recording.recording.elements=limits.vertices;recording.work=limits.work;
-    return prepareRegionFillImpl(recordRegion(region,state,recording),rule,limits,gradient);
+    return prepareRegionFillImpl(recordRegion(region,state,recording),rule,limits);
 }
 }
 RecordedRegion recordRegion(const lc::geo::Region& region,const PaintState& state,RegionLimits limits) {
@@ -132,15 +130,9 @@ RecordedRegion recordRegion(const lc::geo::Region& region,const PaintState& stat
     return std::move(builder.out);
 }
 PreparedFill prepareRegionFill(const RecordedRegion& input,FillRule rule,FillLimits limits) {
-    return prepareRegionFillImpl(input,rule,limits,nullptr);
-}
-PreparedFill prepareRegionFill(const RecordedRegion& input,FillRule rule,FillLimits limits,const LinearGradient& gradient) {
-    return prepareRegionFillImpl(input,rule,limits,&gradient);
+    return prepareRegionFillImpl(input,rule,limits);
 }
 PreparedFill prepareRegionFill(const lc::geo::Region& region,const PaintState& state,FillRule rule,FillLimits limits) {
-    return prepareRegionFillImpl(region,state,rule,limits,nullptr);
-}
-PreparedFill prepareRegionFill(const lc::geo::Region& region,const PaintState& state,FillRule rule,FillLimits limits,const LinearGradient& gradient) {
-    return prepareRegionFillImpl(region,state,rule,limits,&gradient);
+    return prepareRegionFillImpl(region,state,rule,limits);
 }
 }}}

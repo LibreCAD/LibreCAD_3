@@ -242,40 +242,27 @@ struct Builder {
 }
 namespace {
 PreparedFill prepareFillImpl(const PathCommand& command,FillRule rule,FillLimits limits,
-                             const LinearGradient* gradient,double inputPositionBound) {
+                             double inputPositionBound) {
     check(std::isfinite(inputPositionBound) && inputPositionBound>=0 && inputPositionBound<=1.0/64,"invalid-boundary-error");
-    validate(rule,limits);LinearGradient paint;std::size_t work=0;
-    if (gradient) {
-        check(gradient->stops.size()<=limits.work,"fill-work-limit");
-        check(gradient->stops.size()<=1024,"gradient-stop-limit");
-        // Reserve validation/outer iterations plus every possible comparison
-        // BEFORE copying/sorting; independent of std::stable_sort fallbacks.
-        const std::size_t n=gradient->stops.size();work=n*(n+3)/2;
-        check(work<=limits.work,"fill-work-limit");limits.work-=work;
-        paint=prepareLinearGradient(*gradient);
-    }
-    double positionError=1.0/16;
+    validate(rule,limits);
+    double positionError=1.0/16;std::size_t priorWork=0;
     for (unsigned attempt=0;;++attempt) {
         Builder builder{limits,{}, {}, {},0};
         try {
             auto out=builder.run(command,rule,inputPositionBound,positionError);
-            out.visited+=work;out.hasGradient=gradient!=nullptr;out.gradient=std::move(paint);return out;
+            out.visited+=priorWork;return out;
         } catch (Refine) {
             // Refine uncertainty, not the acceptance tolerances. Every discarded
             // attempt is charged before retrying under the original total cap.
             check(attempt<32,"precision-limit");
             check(builder.result.visited<limits.work,"fill-work-limit");
-            limits.work-=builder.result.visited;work+=builder.result.visited;positionError/=2;
+            limits.work-=builder.result.visited;priorWork+=builder.result.visited;positionError/=2;
         }
     }
 }
 }
 PreparedFill prepareFill(const PathCommand& command,FillRule rule,FillLimits limits,double inputPositionBound) {
-    return prepareFillImpl(command,rule,limits,nullptr,inputPositionBound);
-}
-PreparedFill prepareFill(const PathCommand& command,FillRule rule,FillLimits limits,
-                         const LinearGradient& gradient,double inputPositionBound) {
-    return prepareFillImpl(command,rule,limits,&gradient,inputPositionBound);
+    return prepareFillImpl(command,rule,limits,inputPositionBound);
 }
 std::vector<PreparedFill> prepareFills(const std::vector<PathCommand>& commands,FillRule rule,FillLimits limits) {
     validate(rule,limits);check(commands.size()<=limits.work && commands.size()<=limits.vertices,"fill-work-limit");

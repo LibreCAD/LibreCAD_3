@@ -4,6 +4,7 @@
 #include "faults_p.h"
 #include "painters/pathrecorder.h"
 #include "painters/pathfill.h"
+#include "painters/pathgradient.h"
 #include "painters/pathstroke.h"
 #include "painters/pathframe.h"
 #include <QFile>
@@ -440,7 +441,7 @@ TEST_F(RenderBuildTest, GradientFillUsesStraightAlphaInterpolation) {
     LinearGradient gradient;gradient.start={0,0};gradient.end={16,0};
     gradient.stops={{0,{{1,0,0,0}}},{1,{{0,0,1,1}}}};
     PreparedFrameBuilder builder(16,8,{{0,0,0,0}});
-    builder.append(prepareFill(recorder.commands()[0],FillRule::EvenOdd,{},gradient));
+    builder.append(prepareGradientFill(recorder.commands()[0],gradient));
     const auto frame=std::move(builder).finish();
     ASSERT_EQ(1u,frame.draws.size());
     EXPECT_EQ(Coverage::PartitionedUnion,frame.draws[0].coverage);

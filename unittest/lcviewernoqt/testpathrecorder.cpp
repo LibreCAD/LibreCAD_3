@@ -5,6 +5,7 @@
 #include "painters/pathfill.h"
 #include "painters/pathhatch.h"
 #include "painters/regiongeometry.h"
+#include "painters/regiongradient.h"
 #include "painters/pathframe.h"
 #include "painters/pathgradient.h"
 #include "buildcontracts_config.h"
@@ -1589,14 +1590,15 @@ TEST(CpuGradientTest, InvalidEmptyLimitDegenerateAndStopsUseFixtureDiagnostics) 
 }
 TEST(CpuGradientTest, StableDuplicatesStraightAlphaPaddingAndOwnedSnapshot) {
     LinearGradient g;g.end={4,0};g.stops={{1,{{0,0,1,1}}},{.5,{{1,0,0,.5}}},{0,{{0,0,0,0}}},{.5,{{0,1,0,.25}}}};
-    const auto c=fillPath({square(0,4)});const auto fill=prepareFill(c,FillRule::EvenOdd,{},g);ASSERT_TRUE(fill.hasGradient);
+    const auto c=fillPath({square(0,4)});const auto fill=prepareGradientFill(c,g);ASSERT_FALSE(fill.fill.triangles.empty());
     EXPECT_EQ((std::array<double,4>{{0,1,0,.25}}),sampleGradient(fill.gradient,{2,0}));
     EXPECT_EQ((std::array<double,4>{{.5,0,0,.25}}),sampleGradient(fill.gradient,{1,0}));
     EXPECT_EQ((std::array<double,4>{{0,0,0,0}}),sampleGradient(fill.gradient,{-1,0}));
     EXPECT_EQ((std::array<double,4>{{0,0,1,1}}),sampleGradient(fill.gradient,{5,0}));
     g.stops.clear();EXPECT_EQ(4u,fill.gradient.stops.size());
-    FillLimits limits;limits.work=fill.visited-1;PreparedFill output;
-    EXPECT_EQ("fill-work-limit",diagnostic([&]{output=prepareFill(c,FillRule::EvenOdd,limits,fill.gradient);}));EXPECT_FALSE(output.hasGradient);
+    FillLimits limits;limits.work=fill.fill.visited-1;PreparedGradientFill output;
+    EXPECT_EQ("fill-work-limit",diagnostic([&]{output=prepareGradientFill(c,fill.gradient,FillRule::EvenOdd,limits);}));
+    EXPECT_TRUE(output.fill.triangles.empty());EXPECT_TRUE(output.gradient.stops.empty());
     auto bad=fill.gradient;bad.stops[0].rgba[3]=std::numeric_limits<double>::quiet_NaN();EXPECT_EQ("invalid-gradient-stop",diagnostic([&]{sampleGradient(bad,{1,0});}));
 }
 TEST(CpuGradientTest, SamplingMutableUnsortedValuesKeepsStableDuplicatesAndValidatesEveryCall) {
@@ -1622,19 +1624,19 @@ TEST(CpuGradientMeshTest, SplitsStopsAndPreservesStraightChannelSamples) {
     auto path=fillPath({square(0,4)});
     LinearGradient gradient;gradient.end={4,0};
     gradient.stops={{0,{{1,0,0,0}}},{.5,{{0,1,0,.5}}},{1,{{0,0,1,1}}}};
-    const auto fill=prepareFill(path,FillRule::EvenOdd,{},gradient);
-    const auto mesh=prepareGradientFill(fill);
+    const auto fill=prepareGradientFill(path,gradient);
+    const auto mesh=prepareGradientMesh(fill);
     ASSERT_FALSE(mesh.triangles.empty());EXPECT_LE(mesh.positionBound,.25);
     for(const auto& triangle:mesh.triangles)for(const auto& vertex:triangle){
         const auto sample=sampleGradient(fill.gradient,vertex.point);
         for(unsigned i=0;i<4;++i)EXPECT_NEAR(sample[i],vertex.rgba[i],1e-12);
     }
     GradientMeshLimits limits;limits.work=1;
-    EXPECT_EQ("gradient-work-limit",diagnostic([&]{prepareGradientFill(fill,limits);}));
+    EXPECT_EQ("gradient-work-limit",diagnostic([&]{prepareGradientMesh(fill,limits);}));
     limits={};limits.vertices=0;
-    EXPECT_EQ("vertex-limit",diagnostic([&]{prepareGradientFill(fill,limits);}));
-    PreparedFill empty;empty.hasGradient=true;
-    EXPECT_TRUE(prepareGradientFill(empty).triangles.empty());
+    EXPECT_EQ("vertex-limit",diagnostic([&]{prepareGradientMesh(fill,limits);}));
+    PreparedGradientFill empty;
+    EXPECT_TRUE(prepareGradientMesh(empty).triangles.empty());
 }
 TEST(CpuFillTest, ConcaveNestedMeshAgreesWithIndependentWindingAndHasNoInteriorOverlaps) {
     using Exact=boost::multiprecision::cpp_bin_float_100;
@@ -1770,8 +1772,8 @@ TEST(CpuPreparedFrameTest, FailedPackingAndInvalidPaintLeaveEarlierCommandsIntac
     EXPECT_EQ("unsupported-frame-antialias",diagnostic([&]{builder.append(bad);}));
     bad=good;bad.coverage=static_cast<StrokeCoverage>(99);
     EXPECT_EQ("invalid-stroke-coverage",diagnostic([&]{builder.append(bad);}));
-    PreparedFill gradient;gradient.hasGradient=true;gradient.triangles=good.triangles;
-    gradient.state.antialias=false;gradient.gradient.end={4,0};
+    PreparedGradientFill gradient;gradient.fill.triangles=good.triangles;
+    gradient.fill.state.antialias=false;gradient.gradient.end={4,0};
     EXPECT_EQ("empty-gradient",diagnostic([&]{builder.append(gradient);}));
     gradient.gradient.stops={{0,{{1,0,0,0}}},{1,{{0,0,1,1}}}};
     builder.append(good);builder.append(gradient);const auto frame=std::move(builder).finish();
@@ -1792,7 +1794,7 @@ TEST(CpuPreparedFrameTest, SharedPositionBudgetAndSuspendedFramesFailClosed) {
     stroke.positionBound=0;EXPECT_NO_THROW(bounded.append(stroke));
     PreparedFrameBuilder suspended(0,4);
     EXPECT_EQ("suspended-frame",diagnostic([&]{suspended.append(stroke);}));
-    PreparedStroke empty;PreparedFill emptyGradient;emptyGradient.hasGradient=true;
+    PreparedStroke empty;PreparedGradientFill emptyGradient;
     EXPECT_NO_THROW(suspended.append(empty));
     EXPECT_NO_THROW(suspended.append(emptyGradient));
     EXPECT_TRUE(std::move(suspended).finish().draws.empty());

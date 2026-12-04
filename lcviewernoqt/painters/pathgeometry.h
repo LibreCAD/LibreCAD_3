@@ -8,6 +8,7 @@
 #include "pathhatch.h"
 #include "pathhatchtile.h"
 #include "regiongeometry.h"
+#include "regiongradient.h"
 #include "regionhatch.h"
 #include "pathframe.h"
 #include "pathgradient.h"
