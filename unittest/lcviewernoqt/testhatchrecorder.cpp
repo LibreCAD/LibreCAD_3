@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "painters/pathhatch.h"
+#include "painters/pathrecorder.h"
 #include "cad/primitive/line.h"
 #include "cad/primitive/arc.h"
 #include "cad/primitive/circle.h"

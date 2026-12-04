@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "painters/regiongeometry.h"
+#include "painters/pathrecorder.h"
 #include "cad/geometry/georegion.h"
 #include "cad/primitive/circle.h"
 #include "cad/primitive/point.h"
