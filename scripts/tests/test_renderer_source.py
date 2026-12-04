@@ -429,8 +429,13 @@ class SourceBuildTests(unittest.TestCase):
 
     def test_source_compiler_workers_use_available_cores_with_a_four_worker_cap(self):
         for count,wanted in ((None,'1'),(0,'1'),(1,'1'),(2,'2'),(3,'3'),(4,'4'),(64,'4')):
-            with self.subTest(count=count),patch.object(runner.os,'cpu_count',return_value=count):
+            with self.subTest(count=count),patch.object(runner.sys,'platform','linux'),patch.object(runner.os,'cpu_count',return_value=count):
                 self.assertEqual(wanted,runner.source_parallelism())
+
+    def test_intel_macos_source_builds_use_the_validated_six_worker_budget(self):
+        with patch.object(runner.sys,'platform','darwin'),patch.object(runner.platform,'machine',return_value='x86_64'), \
+                patch.object(runner.os,'cpu_count',return_value=4):
+            self.assertEqual('6',runner.source_parallelism())
 
     def setUp(self):
         temporary=tempfile.TemporaryDirectory(prefix='rhi-source-fixture-');self.addCleanup(temporary.cleanup)

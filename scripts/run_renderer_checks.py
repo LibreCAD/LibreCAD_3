@@ -509,6 +509,7 @@ def source_worker_argv(argv,args):
 
 
 def source_parallelism():
+    if sys.platform=='darwin' and platform.machine().lower() in ('x86_64','amd64'):return '6'
     return str(max(1,min(4,os.cpu_count() or 1)))
 
 
