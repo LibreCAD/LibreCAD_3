@@ -1,4 +1,5 @@
 #include "regiongeometry.h"
+#include "pathrecorder.h"
 #include "pathnumeric_p.h"
 #include "cad/primitive/line.h"
 #include "cad/primitive/arc.h"

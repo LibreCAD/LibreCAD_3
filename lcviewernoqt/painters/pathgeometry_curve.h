@@ -1,5 +1,5 @@
 #pragma once
-#include "pathrecorder.h"
+#include "pathcommand.h"
 
 namespace lc { namespace viewer { namespace render {
 // Coordinates already include zoom and DPR, in physical target pixels.

@@ -229,7 +229,7 @@ RHI_REQUIRED_INPUTS = frozenset({
     'lcviewernoqt/painters/pathgeometry.cpp', 'lcviewernoqt/painters/pathgeometry_curve.h',
     'lcviewernoqt/painters/pathstroke.h', 'lcviewernoqt/painters/pathfill.h',
     'lcviewernoqt/painters/pathnumeric_p.h', 'lcviewernoqt/painters/pathrecorder.cpp',
-    'lcviewernoqt/painters/pathrecorder.h', 'lcviewernoqt/painters/pathpoint.h',
+    'lcviewernoqt/painters/pathcommand.h', 'lcviewernoqt/painters/pathrecorder.h', 'lcviewernoqt/painters/pathpoint.h',
     'lcviewernoqt/painters/renderlimits.h',
     'lcviewernoqt/painters/pathstroke.cpp',
 })
@@ -715,7 +715,7 @@ def source_private_pch_graph(targets,tests=True):
 
 
 CPU_PUBLIC_HEADERS=('painters/lcpainter.h','painters/createpainter.h','painters/renderlimits.h','painters/renderframe.h',
-    'painters/pathrecorder.h','painters/pathgeometry.h','painters/pathpoint.h','painters/pathgradient.h',
+    'painters/pathcommand.h','painters/pathrecorder.h','painters/pathgeometry.h','painters/pathpoint.h','painters/pathgradient.h',
     'painters/pathgeometry_curve.h','painters/pathstroke.h','painters/pathfill.h','painters/pathhatch.h',
     'painters/regiongeometry.h','painters/pathframe.h','documentcanvas.h','lcdrawoptions.h')
 CPU_HEADER_TEMPLATE='unittest/lcviewernoqt/cpu_headercheck.cpp.in'

@@ -251,6 +251,7 @@ class SourceBuildTests(unittest.TestCase):
     def test_cpu_geometry_api_is_split_by_preparation_module(self):
         root=inventory.REPO_ROOT
         modules={
+            'pathcommand.h':('Transform','PathCommand','RecordingLimits'),
             'pathgeometry_curve.h':('CurveLimits','flatten'),
             'pathstroke.h':('StrokeStyle','prepareStroke','prepareStrokes'),
             'pathfill.h':('FillRule','prepareFill','prepareLinearGradient'),
@@ -266,8 +267,12 @@ class SourceBuildTests(unittest.TestCase):
         pathfill=(root/'lcviewernoqt/painters/pathfill.h').read_text()
         pathstroke=(root/'lcviewernoqt/painters/pathstroke.h').read_text()
         region=(root/'lcviewernoqt/painters/regiongeometry.h').read_text()
-        self.assertIn('#include "pathrecorder.h"',pathfill+pathstroke)
-        self.assertNotIn('pathgeometry_curve.h',pathfill+pathstroke)
+        self.assertIn('#include "pathcommand.h"',pathfill+pathstroke)
+        self.assertNotIn('pathrecorder.h',pathfill+pathstroke)
+        curve=(root/'lcviewernoqt/painters/pathgeometry_curve.h').read_text()
+        self.assertIn('#include "pathcommand.h"',curve)
+        self.assertNotIn('pathrecorder.h',curve)
+        self.assertIn('#include "pathrecorder.h"',(root/'lcviewernoqt/painters/pathgeometry.h').read_text())
         for name in ('pathfill.cpp','pathstroke.cpp'):
             self.assertIn('#include "pathgeometry_curve.h"',(root/'lcviewernoqt/painters'/name).read_text())
         self.assertIn('const LinearGradient&',pathfill+region)

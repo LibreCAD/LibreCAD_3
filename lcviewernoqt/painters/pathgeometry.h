@@ -1,6 +1,7 @@
 #pragma once
 
 // Compatibility include for consumers of the original combined geometry API.
+#include "pathrecorder.h"
 #include "pathgeometry_curve.h"
 #include "pathstroke.h"
 #include "pathfill.h"
