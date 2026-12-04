@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "patternLoader/patternProvider.h"
+#include "painters/regiongeometry.h"
 #include "painters/pathhatchtile.h"
 #include "painters/pathrecorder.h"
 #include "buildcontracts_config.h"
