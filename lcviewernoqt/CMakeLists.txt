@@ -113,6 +113,11 @@ painters/renderframe.h
 painters/pathpoint.h
 painters/pathrecorder.h
 painters/pathgeometry.h
+painters/pathgeometry_curve.h
+painters/pathstroke.h
+painters/pathfill.h
+painters/pathhatch.h
+painters/regiongeometry.h
 painters/pathframe.h
 painters/pathgradient.h
 painters/createpainter.h
@@ -219,7 +224,9 @@ if(WITH_UNITTESTS)
     set(_cpu_header_sources "")
     foreach(LC_CPU_HEADER painters/lcpainter.h painters/createpainter.h
             painters/renderlimits.h painters/renderframe.h painters/pathrecorder.h painters/pathgeometry.h
-            painters/pathpoint.h painters/pathgradient.h painters/pathframe.h documentcanvas.h lcdrawoptions.h)
+            painters/pathgeometry_curve.h painters/pathstroke.h painters/pathfill.h
+            painters/pathhatch.h painters/regiongeometry.h painters/pathpoint.h painters/pathgradient.h
+            painters/pathframe.h documentcanvas.h lcdrawoptions.h)
         string(MAKE_C_IDENTIFIER "${LC_CPU_HEADER}" _cpu_header_name)
         set(_cpu_header_source "${CMAKE_CURRENT_BINARY_DIR}/cpu-headers/${_cpu_header_name}.cpp")
         configure_file("${CMAKE_SOURCE_DIR}/unittest/lcviewernoqt/cpu_headercheck.cpp.in"

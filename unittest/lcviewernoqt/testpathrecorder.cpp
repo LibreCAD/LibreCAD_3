@@ -1,6 +1,10 @@
 #include <gtest/gtest.h>
 #include "painters/pathrecorder.h"
-#include "painters/pathgeometry.h"
+#include "painters/pathgeometry_curve.h"
+#include "painters/pathstroke.h"
+#include "painters/pathfill.h"
+#include "painters/pathhatch.h"
+#include "painters/regiongeometry.h"
 #include "painters/pathframe.h"
 #include "painters/pathgradient.h"
 #include "buildcontracts_config.h"
@@ -1585,14 +1589,14 @@ TEST(CpuGradientTest, InvalidEmptyLimitDegenerateAndStopsUseFixtureDiagnostics) 
 }
 TEST(CpuGradientTest, StableDuplicatesStraightAlphaPaddingAndOwnedSnapshot) {
     LinearGradient g;g.end={4,0};g.stops={{1,{{0,0,1,1}}},{.5,{{1,0,0,.5}}},{0,{{0,0,0,0}}},{.5,{{0,1,0,.25}}}};
-    const auto c=fillPath({square(0,4)});const auto fill=prepareFill(c,FillRule::EvenOdd,{},&g);ASSERT_TRUE(fill.hasGradient);
+    const auto c=fillPath({square(0,4)});const auto fill=prepareFill(c,FillRule::EvenOdd,{},g);ASSERT_TRUE(fill.hasGradient);
     EXPECT_EQ((std::array<double,4>{{0,1,0,.25}}),sampleGradient(fill.gradient,{2,0}));
     EXPECT_EQ((std::array<double,4>{{.5,0,0,.25}}),sampleGradient(fill.gradient,{1,0}));
     EXPECT_EQ((std::array<double,4>{{0,0,0,0}}),sampleGradient(fill.gradient,{-1,0}));
     EXPECT_EQ((std::array<double,4>{{0,0,1,1}}),sampleGradient(fill.gradient,{5,0}));
     g.stops.clear();EXPECT_EQ(4u,fill.gradient.stops.size());
     FillLimits limits;limits.work=fill.visited-1;PreparedFill output;
-    EXPECT_EQ("fill-work-limit",diagnostic([&]{output=prepareFill(c,FillRule::EvenOdd,limits,&fill.gradient);}));EXPECT_FALSE(output.hasGradient);
+    EXPECT_EQ("fill-work-limit",diagnostic([&]{output=prepareFill(c,FillRule::EvenOdd,limits,fill.gradient);}));EXPECT_FALSE(output.hasGradient);
     auto bad=fill.gradient;bad.stops[0].rgba[3]=std::numeric_limits<double>::quiet_NaN();EXPECT_EQ("invalid-gradient-stop",diagnostic([&]{sampleGradient(bad,{1,0});}));
 }
 TEST(CpuGradientTest, SamplingMutableUnsortedValuesKeepsStableDuplicatesAndValidatesEveryCall) {
@@ -1618,7 +1622,7 @@ TEST(CpuGradientMeshTest, SplitsStopsAndPreservesStraightChannelSamples) {
     auto path=fillPath({square(0,4)});
     LinearGradient gradient;gradient.end={4,0};
     gradient.stops={{0,{{1,0,0,0}}},{.5,{{0,1,0,.5}}},{1,{{0,0,1,1}}}};
-    const auto fill=prepareFill(path,FillRule::EvenOdd,{},&gradient);
+    const auto fill=prepareFill(path,FillRule::EvenOdd,{},gradient);
     const auto mesh=prepareGradientFill(fill);
     ASSERT_FALSE(mesh.triangles.empty());EXPECT_LE(mesh.positionBound,.25);
     for(const auto& triangle:mesh.triangles)for(const auto& vertex:triangle){

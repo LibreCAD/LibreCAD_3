@@ -2,7 +2,9 @@
 #include "shader_p.h"
 #include "device_p.h"
 #include "faults_p.h"
-#include "painters/pathgeometry.h"
+#include "painters/pathrecorder.h"
+#include "painters/pathfill.h"
+#include "painters/pathstroke.h"
 #include "painters/pathframe.h"
 #include <QFile>
 #include <QGuiApplication>

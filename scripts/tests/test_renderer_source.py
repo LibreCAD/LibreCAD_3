@@ -183,7 +183,7 @@ class SourceBuildTests(unittest.TestCase):
         for name in ('recordRegion','prepareRegionFill','prepareRegionHatch','ambiguous-region-loop','region-work-limit','input.positionBound'):
             self.assertIn(name,production)
         self.assertIn('flat.positionBound+inputPositionBound',(root/'lcviewernoqt/painters/pathfill.cpp').read_text())
-        self.assertIn('nullptr,inputPositionBound',(root/'lcviewernoqt/painters/hatchtiler.cpp').read_text())
+        self.assertIn('inputPositionBound)',(root/'lcviewernoqt/painters/hatchtiler.cpp').read_text())
 
     def test_r2_3_real_tile_preparation_is_bounded_cpu_geometry_in_the_ordinary_suite(self):
         root=inventory.REPO_ROOT
@@ -247,8 +247,28 @@ class SourceBuildTests(unittest.TestCase):
         production=(root/'lcviewernoqt/painters/pathfill.cpp').read_text()
         for forbidden in ('#include <Q','#include <cairo','multiprecision','long double'):
             self.assertNotIn(forbidden,production)
-        for api in ('prepareFill','prepareFills','prepareHatch','prepareLinearGradient'):
-            self.assertIn(api,(root/'lcviewernoqt/painters/pathgeometry.h').read_text())
+
+    def test_cpu_geometry_api_is_split_by_preparation_module(self):
+        root=inventory.REPO_ROOT
+        modules={
+            'pathgeometry_curve.h':('CurveLimits','flatten'),
+            'pathstroke.h':('StrokeStyle','prepareStroke','prepareStrokes'),
+            'pathfill.h':('FillRule','prepareFill','prepareLinearGradient'),
+            'pathhatch.h':('HatchTile','prepareHatch','prepareTiledHatch'),
+            'regiongeometry.h':('RecordedRegion','recordRegion','prepareRegionFill'),
+        }
+        cmake=(root/'lcviewernoqt/CMakeLists.txt').read_text()
+        for header,api in modules.items():
+            source=(root/'lcviewernoqt/painters'/header).read_text()
+            self.assertIn('painters/'+header,runner.CPU_PUBLIC_HEADERS)
+            self.assertIn('painters/'+header,cmake)
+            for name in api:self.assertIn(name,source)
+        pathfill=(root/'lcviewernoqt/painters/pathfill.h').read_text()
+        region=(root/'lcviewernoqt/painters/regiongeometry.h').read_text()
+        self.assertIn('const LinearGradient&',pathfill+region)
+        self.assertNotIn('const LinearGradient*',pathfill+region)
+        self.assertNotIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathfill.cpp').read_text())
+        self.assertIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/hatchtiler.cpp').read_text())
 
     def test_r2_2_owner_selected_points_and_continuity_keep_ordinary_regressions(self):
         source=(inventory.REPO_ROOT/'unittest/lcviewernoqt/testpathrecorder.cpp').read_text()
@@ -300,7 +320,7 @@ class SourceBuildTests(unittest.TestCase):
         for name in ('BatchOwnsSnapshotsIncludingEmptyCommands','BatchSharesWorkVerticesAndInputStateBudgets',
                      'BatchLaterInvalidCommandLeavesPriorOutputIntact'):
             self.assertIn('CpuStrokeTest.'+name,implemented)
-        self.assertIn('prepareStrokes',(inventory.REPO_ROOT/'lcviewernoqt/painters/pathgeometry.h').read_text())
+        self.assertIn('prepareStrokes',(inventory.REPO_ROOT/'lcviewernoqt/painters/pathstroke.h').read_text())
 
     def test_r2_2_curved_stroke_bounds_and_stationary_cases_use_the_cpu_suite(self):
         source=(inventory.REPO_ROOT/'unittest/lcviewernoqt/testpathrecorder.cpp').read_text()
@@ -310,7 +330,7 @@ class SourceBuildTests(unittest.TestCase):
                      'PhysicalDashesFollowAnalyticCircularArcLength','StationaryTwoDimensionalCuspUsesOneSidedTangents',
                      'SharpCurveBoundaryUsesExactTangentsAtTheMiterThreshold'):
             self.assertIn(name,tests)
-        self.assertIn('CurveMetrics',(inventory.REPO_ROOT/'lcviewernoqt/painters/pathgeometry.h').read_text())
+        self.assertIn('CurveMetrics',(inventory.REPO_ROOT/'lcviewernoqt/painters/pathgeometry_curve.h').read_text())
 
     def test_r2_2_linear_stroke_preparation_stays_in_the_ordinary_cpu_suite(self):
         root=inventory.REPO_ROOT
@@ -322,7 +342,7 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('ZeroGapRetainsJoinsRatherThanIntermediateCaps',tests)
         self.assertIn('painters/pathstroke.cpp',(root/'lcviewernoqt/CMakeLists.txt').read_text())
         self.assertIn('lcviewernoqt/testpathrecorder.cpp',(root/'unittest/CMakeLists.txt').read_text().split('# Issue #412')[0])
-        self.assertIn('UnionBeforeOver',(root/'lcviewernoqt/painters/pathgeometry.h').read_text())
+        self.assertIn('UnionBeforeOver',(root/'lcviewernoqt/painters/pathstroke.h').read_text())
 
     def test_r2_2_cpu_spline_ids_use_the_ordinary_recorder_suite(self):
         cases=inventory.validate_case_manifest()

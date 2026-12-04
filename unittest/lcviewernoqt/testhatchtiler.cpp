@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "painters/pathgeometry.h"
+#include "painters/pathhatch.h"
 #include <boost/multiprecision/cpp_bin_float.hpp>
 #include <cmath>
 #include <limits>

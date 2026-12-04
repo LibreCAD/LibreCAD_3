@@ -1,5 +1,5 @@
 #include "pathgradient.h"
-#include "pathgeometry.h"
+#include "pathfill.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>

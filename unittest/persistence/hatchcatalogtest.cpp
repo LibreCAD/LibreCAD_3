@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include "patternLoader/patternProvider.h"
-#include "painters/pathgeometry.h"
+#include "painters/regiongeometry.h"
 #include "buildcontracts_config.h"
 #include "persistence/file.h"
 #include "cad/storage/documentimpl.h"

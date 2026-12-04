@@ -1,4 +1,4 @@
-#include "pathgeometry.h"
+#include "regiongeometry.h"
 #include "pathnumeric_p.h"
 #include "cad/primitive/line.h"
 #include "cad/primitive/arc.h"
@@ -180,6 +180,18 @@ void chargeRegion(const RecordedRegion& input,std::size_t vertices,std::size_t& 
     check(vertices<=MaxFrameElements && work<=4*MaxFrameElements,"invalid-limits");
     check(input.visited<=work,"region-work-limit");work-=input.visited;
 }
+PreparedFill prepareRegionFillImpl(const RecordedRegion& input,FillRule rule,FillLimits limits,
+                                   const LinearGradient* gradient) {
+    chargeRegion(input,limits.vertices,limits.work);
+    auto out=gradient?prepareFill(input.boundary,rule,limits,*gradient,input.positionBound):
+                      prepareFill(input.boundary,rule,limits,input.positionBound);
+    out.visited+=input.visited;return out;
+}
+PreparedFill prepareRegionFillImpl(const lc::geo::Region& region,const PaintState& state,FillRule rule,
+                                   FillLimits limits,const LinearGradient* gradient) {
+    RegionLimits recording;recording.recording.elements=limits.vertices;recording.work=limits.work;
+    return prepareRegionFillImpl(recordRegion(region,state,recording),rule,limits,gradient);
+}
 }
 HatchTile recordHatchTile(const lc::objects::Pattern& pattern,const PaintState& state,RecordingLimits limits) {
     PathRecorder recorder(limits);inherit(recorder,state);
@@ -209,13 +221,17 @@ RecordedRegion recordRegion(const lc::geo::Region& region,const PaintState& stat
     builder.place(state.transform);
     return std::move(builder.out);
 }
-PreparedFill prepareRegionFill(const RecordedRegion& input,FillRule rule,FillLimits limits,const LinearGradient* gradient) {
-    chargeRegion(input,limits.vertices,limits.work);
-    auto out=prepareFill(input.boundary,rule,limits,gradient,input.positionBound);out.visited+=input.visited;return out;
+PreparedFill prepareRegionFill(const RecordedRegion& input,FillRule rule,FillLimits limits) {
+    return prepareRegionFillImpl(input,rule,limits,nullptr);
 }
-PreparedFill prepareRegionFill(const lc::geo::Region& region,const PaintState& state,FillRule rule,FillLimits limits,const LinearGradient* gradient) {
-    RegionLimits recording;recording.recording.elements=limits.vertices;recording.work=limits.work;
-    return prepareRegionFill(recordRegion(region,state,recording),rule,limits,gradient);
+PreparedFill prepareRegionFill(const RecordedRegion& input,FillRule rule,FillLimits limits,const LinearGradient& gradient) {
+    return prepareRegionFillImpl(input,rule,limits,&gradient);
+}
+PreparedFill prepareRegionFill(const lc::geo::Region& region,const PaintState& state,FillRule rule,FillLimits limits) {
+    return prepareRegionFillImpl(region,state,rule,limits,nullptr);
+}
+PreparedFill prepareRegionFill(const lc::geo::Region& region,const PaintState& state,FillRule rule,FillLimits limits,const LinearGradient& gradient) {
+    return prepareRegionFillImpl(region,state,rule,limits,&gradient);
 }
 PreparedTiledHatch prepareRegionHatch(const RecordedRegion& input,const HatchTile& tile,double scale,double angle,FillRule rule,StrokeStyle style,TiledHatchLimits limits) {
     chargeRegion(input,limits.geometry.vertices,limits.geometry.work);

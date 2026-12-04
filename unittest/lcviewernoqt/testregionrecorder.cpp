@@ -1,5 +1,5 @@
 #include <gtest/gtest.h>
-#include "painters/pathgeometry.h"
+#include "painters/regiongeometry.h"
 #include "cad/geometry/georegion.h"
 #include "cad/primitive/circle.h"
 #include "cad/primitive/point.h"
@@ -45,7 +45,7 @@ TEST(CpuRegionRecorderTest, ActualUnorderedAndReversedCadEdgesProduceOneOwnedCon
     ASSERT_EQ(6u,recorded.boundary.path.size());EXPECT_EQ(PathVerb::Close,recorded.boundary.path.back().verb);
     EXPECT_DOUBLE_EQ(0,recorded.positionBound);EXPECT_EQ(PaintOperation::Fill,recorded.boundary.operation);
     r={};state.rgba[0]=1;EXPECT_DOUBLE_EQ(.2,recorded.boundary.state.rgba[0]);
-    const auto filled=prepareFill(recorded.boundary,FillRule::EvenOdd,{},nullptr,recorded.positionBound);
+    const auto filled=prepareFill(recorded.boundary,FillRule::EvenOdd,{},recorded.positionBound);
     EXPECT_DOUBLE_EQ(100,area(filled));EXPECT_TRUE(covers(filled,{5,5}));EXPECT_FALSE(covers(filled,{11,5}));
 }
 TEST(CpuRegionRecorderTest, FirstEdgeWindingIsPreservedForNestedAndDisconnectedCadLoops) {
@@ -152,7 +152,7 @@ TEST(CpuRegionRecorderTest, MultipleCurrentSplineProviderSpansAreStitchedWithout
     const auto captured=recordRegion(region({s,line(b,a)}));unsigned moves=0,cubics=0;
     for (const auto& e:captured.boundary.path) {moves+=e.verb==PathVerb::Move;cubics+=e.verb==PathVerb::Cubic;}
     EXPECT_EQ(1u,moves);EXPECT_EQ(s->bezierCount(),cubics);EXPECT_EQ(PathVerb::Close,captured.boundary.path.back().verb);
-    EXPECT_FALSE(prepareFill(captured.boundary,FillRule::EvenOdd,{},nullptr,captured.positionBound).triangles.empty());
+    EXPECT_FALSE(prepareFill(captured.boundary,FillRule::EvenOdd,{},captured.positionBound).triangles.empty());
 }
 TEST(CpuRegionRecorderTest, RoundoffOnlyJoinsAreCertifiedAndPassedIntoFillAndHatchPreparation) {
     auto r=region({line({0,0},{10,0}),line({10+1e-13,0},{10,10}),line({10,10},{0,0})});const auto input=recordRegion(r);
@@ -165,12 +165,12 @@ TEST(CpuRegionRecorderTest, RoundoffOnlyJoinsAreCertifiedAndPassedIntoFillAndHat
 }
 TEST(CpuRegionRecorderTest, SourceBoundaryErrorParticipatesInTopologyClearanceNotJustOutputMetadata) {
     PathRecorder r;r.rectangle({0,0},10,10);r.rectangle({10.001,0},10,10);r.fill();const auto c=r.commands()[0];
-    EXPECT_FALSE(prepareFill(c).triangles.empty());EXPECT_EQ("precision-limit",error([&]{prepareFill(c,FillRule::EvenOdd,{},nullptr,.01);}));
+    EXPECT_FALSE(prepareFill(c).triangles.empty());EXPECT_EQ("precision-limit",error([&]{prepareFill(c,FillRule::EvenOdd,{},.01);}));
     RecordedRegion captured;captured.boundary=c;captured.positionBound=.01;
     EXPECT_EQ("precision-limit",error([&]{prepareRegionFill(captured);}));
     EXPECT_EQ("precision-limit",error([&]{prepareRegionHatch(captured,pattern());}));
     for (double bound:{-.01,.02,std::numeric_limits<double>::quiet_NaN()}) {
-        EXPECT_EQ("invalid-boundary-error",error([&]{prepareFill(c,FillRule::EvenOdd,{},nullptr,bound);}));
+        EXPECT_EQ("invalid-boundary-error",error([&]{prepareFill(c,FillRule::EvenOdd,{},bound);}));
         EXPECT_EQ("invalid-boundary-error",error([&]{prepareTiledHatch(c,pattern(),1,0,FillRule::EvenOdd,{}, {},bound);}));
     }
 }
@@ -276,6 +276,6 @@ TEST(CpuRegionRecorderTest, EmptyRegionsValidatePaintAndGradientSnapshotsStayOwn
     EXPECT_TRUE(prepareRegionHatch(empty,pattern()).ink.triangles.empty());PaintState bad;bad.rgba[0]=2;
     EXPECT_EQ("invalid-color",error([&]{recordRegion(empty,bad);}));
     LinearGradient g;g.end={10,0};g.stops={{0,{{1,0,0,1}}},{1,{{0,0,1,1}}}};
-    const auto f=prepareRegionFill(region(),{},FillRule::EvenOdd,{},&g);g.stops.clear();
+    const auto f=prepareRegionFill(region(),{},FillRule::EvenOdd,{},g);g.stops.clear();
     EXPECT_TRUE(f.hasGradient);EXPECT_EQ((std::array<double,4>{{.5,0,.5,1}}),sampleGradient(f.gradient,{5,5}));
 }

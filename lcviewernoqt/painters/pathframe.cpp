@@ -1,6 +1,7 @@
 #include "pathframe.h"
 #include "pathgradient.h"
-#include "pathgeometry.h"
+#include "pathfill.h"
+#include "pathstroke.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>

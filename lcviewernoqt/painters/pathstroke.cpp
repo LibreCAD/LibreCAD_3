@@ -1,4 +1,4 @@
-#include "pathgeometry.h"
+#include "pathstroke.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>

@@ -71,9 +71,11 @@ if(WITH_RENDERER_TESTS)
         lcviewernoqt/cmake/RendererOptions.cmake lcviewernoqt/painters/renderframe.cpp
         lcviewernoqt/painters/renderframe.h lcviewernoqt/painters/pathfill.cpp lcviewernoqt/painters/pathframe.cpp lcviewernoqt/painters/pathframe.h
         lcviewernoqt/painters/pathgradient.cpp lcviewernoqt/painters/pathgradient.h
-        lcviewernoqt/painters/pathgeometry.cpp lcviewernoqt/painters/pathgeometry.h
+        lcviewernoqt/painters/pathgeometry.cpp lcviewernoqt/painters/pathgeometry_curve.h
+        lcviewernoqt/painters/pathstroke.h lcviewernoqt/painters/pathfill.h
         lcviewernoqt/painters/pathnumeric_p.h lcviewernoqt/painters/pathrecorder.cpp
-        lcviewernoqt/painters/pathrecorder.h lcviewernoqt/painters/pathstroke.cpp lcrenderer/rhi/CMakeLists.txt
+        lcviewernoqt/painters/pathrecorder.h lcviewernoqt/painters/pathpoint.h
+        lcviewernoqt/painters/renderlimits.h lcviewernoqt/painters/pathstroke.cpp lcrenderer/rhi/CMakeLists.txt
         lcrenderer/rhi/renderer.cpp lcrenderer/rhi/renderer.h lcrenderer/rhi/shader_p.h lcrenderer/rhi/device_p.h
         lcrenderer/rhi/shaders/triangles.vert lcrenderer/rhi/shaders/triangles.frag
         lcrenderer/rhi/shaders/triangles_straight.frag
