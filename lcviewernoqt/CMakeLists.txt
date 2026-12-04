@@ -36,6 +36,7 @@ drawables/lccursor.cpp
 painters/createpainter.cpp
 painters/renderframe.cpp
 painters/pathrecorder.cpp
+painters/pathtransform.cpp
 painters/pathgeometry.cpp
 painters/pathstroke.cpp
 painters/pathfill.cpp
@@ -111,6 +112,7 @@ painters/lcpainter.h
 painters/renderlimits.h
 painters/renderframe.h
 painters/pathpoint.h
+painters/pathtransform.h
 painters/pathcommand.h
 painters/pathrecorder.h
 painters/pathgeometry.h
@@ -224,7 +226,7 @@ endif()
 if(WITH_UNITTESTS)
     set(_cpu_header_sources "")
     foreach(LC_CPU_HEADER painters/lcpainter.h painters/createpainter.h
-            painters/renderlimits.h painters/renderframe.h painters/pathcommand.h painters/pathrecorder.h painters/pathgeometry.h
+            painters/renderlimits.h painters/renderframe.h painters/pathtransform.h painters/pathcommand.h painters/pathrecorder.h painters/pathgeometry.h
             painters/pathgeometry_curve.h painters/pathstroke.h painters/pathfill.h
             painters/pathhatch.h painters/regiongeometry.h painters/pathpoint.h painters/pathgradient.h
             painters/pathframe.h documentcanvas.h lcdrawoptions.h)
