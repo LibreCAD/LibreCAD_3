@@ -1,5 +1,5 @@
 #pragma once
-#include "pathgeometry_curve.h"
+#include "pathrecorder.h"
 
 namespace lc { namespace viewer { namespace render {
 enum class FillRule { EvenOdd, NonZero };

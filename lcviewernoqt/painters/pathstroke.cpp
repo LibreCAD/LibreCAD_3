@@ -1,4 +1,5 @@
 #include "pathstroke.h"
+#include "pathgeometry_curve.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>

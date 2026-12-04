@@ -1,4 +1,5 @@
 #include "pathfill.h"
+#include "pathgeometry_curve.h"
 #include "pathnumeric_p.h"
 #include <algorithm>
 #include <cmath>

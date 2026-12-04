@@ -264,7 +264,12 @@ class SourceBuildTests(unittest.TestCase):
             self.assertIn('painters/'+header,cmake)
             for name in api:self.assertIn(name,source)
         pathfill=(root/'lcviewernoqt/painters/pathfill.h').read_text()
+        pathstroke=(root/'lcviewernoqt/painters/pathstroke.h').read_text()
         region=(root/'lcviewernoqt/painters/regiongeometry.h').read_text()
+        self.assertIn('#include "pathrecorder.h"',pathfill+pathstroke)
+        self.assertNotIn('pathgeometry_curve.h',pathfill+pathstroke)
+        for name in ('pathfill.cpp','pathstroke.cpp'):
+            self.assertIn('#include "pathgeometry_curve.h"',(root/'lcviewernoqt/painters'/name).read_text())
         self.assertIn('const LinearGradient&',pathfill+region)
         self.assertNotIn('const LinearGradient*',pathfill+region)
         self.assertNotIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathfill.cpp').read_text())
