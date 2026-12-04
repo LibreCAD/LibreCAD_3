@@ -1,5 +1,5 @@
 #pragma once
-#include "pathhatch.h"
+#include "pathhatchtile.h"
 #include "pathrecordinglimits.h"
 #include "renderlimits.h"
 

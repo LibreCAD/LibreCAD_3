@@ -179,7 +179,7 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('AnalyticEndpointClosureIsPanInvariantButRealGapsStillReject',names)
         self.assertIn('RecordedRegionPreparationPreservesCertificatesBudgetsAndIndependentTileState',names)
         self.assertIn('lcviewernoqt/testregionrecorder.cpp',(root/'unittest/CMakeLists.txt').read_text().split('# Issue #412')[0])
-        production=(root/'lcviewernoqt/painters/hatchrecorder.cpp').read_text()
+        production=(root/'lcviewernoqt/painters/regiongeometry.cpp').read_text()
         for name in ('recordRegion','prepareRegionFill','prepareRegionHatch','ambiguous-region-loop','region-work-limit','input.positionBound'):
             self.assertIn(name,production)
         self.assertIn('flat.positionBound+inputPositionBound',(root/'lcviewernoqt/painters/pathfill.cpp').read_text())
@@ -196,6 +196,10 @@ class SourceBuildTests(unittest.TestCase):
                      'GlobalCellsInstancesVerticesAndWorkCapsFailAtomicallyAndRecover'):
             self.assertIn(name,source)
         production=(root/'lcviewernoqt/painters/hatchtiler.cpp').read_text()
+        simple=(root/'lcviewernoqt/painters/pathhatch.cpp').read_text()
+        self.assertIn('PreparedHatch prepareHatch',simple)
+        self.assertNotIn('PreparedTiledHatch prepareTiledHatch',simple)
+        self.assertIn('pathhatchtile.h',production)
         for api in ('prepareFill','prepareStroke','hatch-cell-limit','hatch-instance-limit','hatch-work-limit'):
             self.assertIn(api,production)
         self.assertIn('#include "pathnumeric_p.h"',production)
@@ -218,9 +222,12 @@ class SourceBuildTests(unittest.TestCase):
             self.assertIn(name,names)
         self.assertIn('lcviewernoqt/testhatchrecorder.cpp',(root/'unittest/CMakeLists.txt').read_text().split('# Issue #412')[0])
         self.assertIn('painters/hatchrecorder.cpp',(root/'lcviewernoqt/CMakeLists.txt').read_text())
+        self.assertIn('painters/regiongeometry.cpp',(root/'lcviewernoqt/CMakeLists.txt').read_text())
+        capture=(root/'lcviewernoqt/painters/cadentitypath.cpp').read_text()
         production=(root/'lcviewernoqt/painters/hatchrecorder.cpp').read_text()
-        self.assertIn('bezierCount()',production);self.assertIn('bezierAt(i)',production)
-        self.assertNotIn('->beziers()',production)
+        self.assertIn('bezierCount()',capture);self.assertIn('bezierAt(i)',capture)
+        self.assertNotIn('->beziers()',capture)
+        self.assertIn('captureCadEntity',production)
         self.assertIn('recorder.commands()',production)
         for forbidden in ('#include <Q','#include <cairo','glDraw','QRhi'):
             self.assertNotIn(forbidden,production)
@@ -257,7 +264,8 @@ class SourceBuildTests(unittest.TestCase):
             'pathgeometry_curve.h':('CurveLimits','flatten'),
             'pathstroke.h':('StrokeStyle','prepareStroke','prepareStrokes'),
             'pathfill.h':('FillRule','prepareFill','prepareLinearGradient'),
-            'pathhatch.h':('HatchTile','prepareHatch','prepareTiledHatch'),
+            'pathhatch.h':('HatchFamily','prepareHatch'),
+            'pathhatchtile.h':('HatchTile','prepareTiledHatch'),
             'regiongeometry.h':('RecordedRegion','recordRegion','prepareRegionFill'),
         }
         cmake=(root/'lcviewernoqt/CMakeLists.txt').read_text()
@@ -266,6 +274,8 @@ class SourceBuildTests(unittest.TestCase):
             self.assertIn('painters/'+header,runner.CPU_PUBLIC_HEADERS)
             self.assertIn('painters/'+header,cmake)
             for name in api:self.assertIn(name,source)
+        for source in ('pathhatch.cpp','hatchtiler.cpp','cadentitypath.cpp','hatchrecorder.cpp','regiongeometry.cpp'):
+            self.assertIn('painters/'+source,cmake)
         pathfill=(root/'lcviewernoqt/painters/pathfill.h').read_text()
         pathstroke=(root/'lcviewernoqt/painters/pathstroke.h').read_text()
         region=(root/'lcviewernoqt/painters/regiongeometry.h').read_text()
@@ -277,9 +287,9 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('lcviewernoqt/painters/pathrecordinglimits.h',
                       (root/'lcrenderer/rhi/CMakeLists.txt').read_text())
         self.assertIn('#include "renderlimits.h"',(root/'lcviewernoqt/painters/pathfill.h').read_text())
-        for header in ('pathrecorder.h','pathhatch.h','regiongeometry.h'):
+        for header in ('pathrecorder.h','pathhatchtile.h','regiongeometry.h'):
             self.assertIn('#include "pathrecordinglimits.h"',(root/'lcviewernoqt/painters'/header).read_text())
-        for header in ('pathgeometry_curve.h','pathstroke.h','pathfill.h','pathhatch.h','regiongeometry.h'):
+        for header in ('pathgeometry_curve.h','pathstroke.h','pathfill.h','pathhatch.h','pathhatchtile.h','regiongeometry.h'):
             self.assertIn('#include "renderlimits.h"',(root/'lcviewernoqt/painters'/header).read_text())
         self.assertNotIn('#include "pathcommand.h"',transform)
         self.assertIn('#include "pathcommand.h"',pathfill+pathstroke)
@@ -293,7 +303,11 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('const LinearGradient&',pathfill+region)
         self.assertNotIn('const LinearGradient*',pathfill+region)
         self.assertNotIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathfill.cpp').read_text())
-        self.assertIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/hatchtiler.cpp').read_text())
+        self.assertIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathhatch.cpp').read_text())
+        self.assertNotIn('HatchTile', (root/'lcviewernoqt/painters/pathhatch.h').read_text())
+        self.assertIn('pathhatchtile.h',region)
+        self.assertIn('#include "cadentitypath_p.h"',
+                      (root/'lcviewernoqt/painters/regiongeometry.cpp').read_text())
         for test in (root/'unittest/lcviewernoqt/testhatchrecorder.cpp',
                      root/'unittest/lcviewernoqt/testhatchtiler.cpp',
                      root/'unittest/lcviewernoqt/testregionrecorder.cpp',

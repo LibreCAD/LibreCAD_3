@@ -6,6 +6,7 @@
 #include "pathstroke.h"
 #include "pathfill.h"
 #include "pathhatch.h"
+#include "pathhatchtile.h"
 #include "regiongeometry.h"
 #include "pathframe.h"
 #include "pathgradient.h"
