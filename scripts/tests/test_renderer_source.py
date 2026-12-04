@@ -277,6 +277,8 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('#include "renderlimits.h"',(root/'lcviewernoqt/painters/pathfill.h').read_text())
         for header in ('pathrecorder.h','pathhatch.h','regiongeometry.h'):
             self.assertIn('#include "pathrecordinglimits.h"',(root/'lcviewernoqt/painters'/header).read_text())
+        for header in ('pathgeometry_curve.h','pathstroke.h','pathfill.h','pathhatch.h','regiongeometry.h'):
+            self.assertIn('#include "renderlimits.h"',(root/'lcviewernoqt/painters'/header).read_text())
         self.assertNotIn('#include "pathcommand.h"',transform)
         self.assertIn('#include "pathcommand.h"',pathfill+pathstroke)
         self.assertNotIn('pathrecorder.h',pathfill+pathstroke)

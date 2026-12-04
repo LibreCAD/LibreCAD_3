@@ -1,6 +1,7 @@
 #pragma once
 #include "pathfill.h"
 #include "pathrecordinglimits.h"
+#include "renderlimits.h"
 #include "pathstroke.h"
 
 namespace lc { namespace objects { struct Pattern; } }
