@@ -1503,8 +1503,9 @@ def build_rhi_source(args):
     command+=['-DCMAKE_DISABLE_FIND_PACKAGE_'+p+'=ON' for p in ('Qt5','GLEW','glew','glfw3','glm','libdxfrw')]
     step(command,'configure')
     checks=source_check_graph(build)
+    workers='10' if sys.platform=='darwin' and platform.machine().lower() in ('x86_64','amd64') else source_parallelism()
     step([str(cmake),'--build',str(build),'--config','Release','--target',
-          'lcrenderer_source_checks','--parallel',source_parallelism()],'compile')
+          'lcrenderer_source_checks','--parallel',workers],'compile')
     executable=build/'bin'/('lcunittest'+('.exe' if sys.platform=='win32' else ''))
     binary=sha256(executable.read_bytes());step([str(executable),'--gtest_list_tests'],'cpu-discovery')
     # Only remove lcunittest's established one-line version banner, not noise

@@ -503,6 +503,12 @@ class SourceBuildTests(unittest.TestCase):
         with patch.object(runner,'rhi_selection',return_value=self.selected),patch.object(runner,'run_command',side_effect=self.command):
             return runner.build_rhi_source(self.args)
 
+    def test_intel_macos_source_compile_uses_validated_ten_worker_budget(self):
+        with patch.object(runner.sys,'platform','darwin'),patch.object(runner.platform,'machine',return_value='x86_64'):
+            self.execute()
+        build=self.commands[1][0]
+        self.assertEqual('10',build[build.index('--parallel')+1])
+
     def test_fresh_build_keeps_every_cpu_id_and_no_dependency_manager(self):
         with patch.dict(os.environ,GTEST_FILTER='S.A',SOURCE_DATE_EPOCH='poison'), \
                 patch.object(runner.time,'time',return_value=1700000000.9):directory=self.execute()
