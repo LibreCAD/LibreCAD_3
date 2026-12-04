@@ -283,9 +283,11 @@ class SourceBuildTests(unittest.TestCase):
         self.assertNotIn('const LinearGradient*',pathfill+region)
         self.assertNotIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathfill.cpp').read_text())
         self.assertIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/hatchtiler.cpp').read_text())
-        for test in ('testhatchrecorder.cpp','testhatchtiler.cpp','testregionrecorder.cpp'):
-            self.assertIn('#include "painters/pathrecorder.h"',
-                (root/'unittest/lcviewernoqt'/test).read_text())
+        for test in (root/'unittest/lcviewernoqt/testhatchrecorder.cpp',
+                     root/'unittest/lcviewernoqt/testhatchtiler.cpp',
+                     root/'unittest/lcviewernoqt/testregionrecorder.cpp',
+                     root/'unittest/persistence/hatchcatalogtest.cpp'):
+            self.assertIn('#include "painters/pathrecorder.h"',test.read_text())
         self.assertIn('FillRule::EvenOdd,{},gradient)', (root/'lcrenderer/rhi/tests/buildtest.cpp').read_text())
 
     def test_r2_2_owner_selected_points_and_continuity_keep_ordinary_regressions(self):
