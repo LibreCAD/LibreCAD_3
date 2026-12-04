@@ -1118,7 +1118,8 @@ class HostSourceTests(unittest.TestCase):
                     self.assertEqual('offscreen',self.commands[-1][1]['QT_QPA_PLATFORM'])
                     libraries=[c for c,e in self.commands if '--target' in c and c[c.index('--target')+1]=='lcluascript']
                     self.assertEqual(1,len(libraries))
-                    self.assertEqual(['lcluascript','--parallel',runner.source_parallelism()],libraries[0][libraries[0].index('--target')+1:])
+                    workers='8' if self.args.platform=='MAC-X64' else runner.source_parallelism()
+                    self.assertEqual(['lcluascript','--parallel',workers],libraries[0][libraries[0].index('--target')+1:])
 
     def test_macos_profiles_overlap_qt_tests_with_widget_compilation(self):
         for platform,kind,workers in (('MAC-X64','both','8'),('MAC-X64','ui','8'),('MAC-ARM64','ui','6')):
@@ -1134,7 +1135,7 @@ class HostSourceTests(unittest.TestCase):
                 self.assertEqual(workers,command[command.index('--parallel')+1])
                 for build in (c for c,e in self.commands if '--build' in c):
                     targets=build[build.index('--target')+1:build.index('--parallel')]
-                    expected=workers if 'lcui_widgets_objects' in targets else ('6' if platform=='MAC-X64' else runner.source_parallelism())
+                    expected=workers if platform=='MAC-X64' or 'lcui_widgets_objects' in targets else runner.source_parallelism()
                     self.assertEqual(expected,build[build.index('--parallel')+1])
 
     def test_cli_installs_move_before_loading_and_preserve_owned_artifacts(self):

@@ -1302,7 +1302,7 @@ def build_host_source(args):
     step(command,'configure');observed=library_profile_graph(build,flags,hosts=True);objects=host_object_graph(build,flags)
     if python and 'Python_EXECUTABLE' in sdk and Path(sdk['Python_EXECUTABLE']).resolve()!=Path(observed['python_provider']['executable']).resolve():
         raise ValueError('Host selected a different Python SDK')
-    host_workers='6' if args.platform=='MAC-X64' else source_parallelism()
+    host_workers='8' if args.platform=='MAC-X64' else source_parallelism()
     prebuild_cold_kernel(cmake,build,step,host_workers)
     libraries=['lckernel','lcviewernoqt','lcviewer_opengl','lcscripting']
     if flags['WITH_PERSISTENCE']:libraries+=['persistence']
@@ -1327,7 +1327,7 @@ def build_host_source(args):
             ('hosts',host_names),
             ('tests',test_names if not overlap_tests else [])):
         if names:
-            # Intel host builds use six workers; the combined UI/test step uses eight.
+            # Intel host builds use eight workers; the combined UI/test step uses eight too.
             workers=('8' if args.platform=='MAC-X64' else '6') \
                 if overlap_tests and label=='ui-widgets' else host_workers
             step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',workers],label)
