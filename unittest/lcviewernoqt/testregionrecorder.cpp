@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include "painters/regiongeometry.h"
+#include "painters/regionhatch.h"
 #include "painters/pathhatchtile.h"
 #include "painters/pathrecorder.h"
 #include "cad/geometry/georegion.h"

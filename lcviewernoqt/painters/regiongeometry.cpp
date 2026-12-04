@@ -143,12 +143,4 @@ PreparedFill prepareRegionFill(const lc::geo::Region& region,const PaintState& s
 PreparedFill prepareRegionFill(const lc::geo::Region& region,const PaintState& state,FillRule rule,FillLimits limits,const LinearGradient& gradient) {
     return prepareRegionFillImpl(region,state,rule,limits,&gradient);
 }
-PreparedTiledHatch prepareRegionHatch(const RecordedRegion& input,const HatchTile& tile,double scale,double angle,FillRule rule,StrokeStyle style,TiledHatchLimits limits) {
-    chargeRegion(input,limits.geometry.vertices,limits.geometry.work);
-    auto out=prepareTiledHatch(input.boundary,tile,scale,angle,rule,style,limits,input.positionBound);out.mask.visited+=input.visited;out.visited+=input.visited;return out;
-}
-PreparedTiledHatch prepareRegionHatch(const lc::geo::Region& region,const HatchTile& tile,double scale,double angle,FillRule rule,StrokeStyle style,TiledHatchLimits limits) {
-    RegionLimits recording;recording.recording.elements=limits.geometry.vertices;recording.work=limits.geometry.work;
-    return prepareRegionHatch(recordRegion(region,tile.state,recording),tile,scale,angle,rule,style,limits);
-}
 }}}

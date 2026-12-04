@@ -1,5 +1,5 @@
 #pragma once
-#include "pathhatchtile.h"
+#include "pathfill.h"
 #include "pathrecordinglimits.h"
 #include "renderlimits.h"
 
@@ -27,10 +27,4 @@ PreparedFill prepareRegionFill(const lc::geo::Region& region, const PaintState& 
                                FillRule rule = FillRule::EvenOdd, FillLimits limits = {});
 PreparedFill prepareRegionFill(const lc::geo::Region& region, const PaintState& state,
                                FillRule rule, FillLimits limits, const LinearGradient& gradient);
-PreparedTiledHatch prepareRegionHatch(const RecordedRegion& region, const HatchTile& tile,
-    double scale = 1, double angle = 0, FillRule rule = FillRule::EvenOdd,
-    StrokeStyle style = {}, TiledHatchLimits limits = {});
-PreparedTiledHatch prepareRegionHatch(const lc::geo::Region& region, const HatchTile& tile,
-    double scale = 1, double angle = 0, FillRule rule = FillRule::EvenOdd,
-    StrokeStyle style = {}, TiledHatchLimits limits = {});
 }}}

@@ -180,8 +180,9 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('RecordedRegionPreparationPreservesCertificatesBudgetsAndIndependentTileState',names)
         self.assertIn('lcviewernoqt/testregionrecorder.cpp',(root/'unittest/CMakeLists.txt').read_text().split('# Issue #412')[0])
         production=(root/'lcviewernoqt/painters/regiongeometry.cpp').read_text()
-        for name in ('recordRegion','prepareRegionFill','prepareRegionHatch','ambiguous-region-loop','region-work-limit','input.positionBound'):
+        for name in ('recordRegion','prepareRegionFill','ambiguous-region-loop','region-work-limit','input.positionBound'):
             self.assertIn(name,production)
+        self.assertIn('prepareRegionHatch',(root/'lcviewernoqt/painters/regionhatch.cpp').read_text())
         self.assertIn('flat.positionBound+inputPositionBound',(root/'lcviewernoqt/painters/pathfill.cpp').read_text())
         self.assertIn('inputPositionBound)',(root/'lcviewernoqt/painters/hatchtiler.cpp').read_text())
 
@@ -267,6 +268,7 @@ class SourceBuildTests(unittest.TestCase):
             'pathhatch.h':('HatchFamily','prepareHatch'),
             'pathhatchtile.h':('HatchTile','prepareTiledHatch'),
             'regiongeometry.h':('RecordedRegion','recordRegion','prepareRegionFill'),
+            'regionhatch.h':('prepareRegionHatch',),
         }
         cmake=(root/'lcviewernoqt/CMakeLists.txt').read_text()
         for header,api in modules.items():
@@ -305,7 +307,11 @@ class SourceBuildTests(unittest.TestCase):
         self.assertNotIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathfill.cpp').read_text())
         self.assertIn('PreparedHatch prepareHatch', (root/'lcviewernoqt/painters/pathhatch.cpp').read_text())
         self.assertNotIn('HatchTile', (root/'lcviewernoqt/painters/pathhatch.h').read_text())
-        self.assertIn('pathhatchtile.h',region)
+        self.assertNotIn('HatchTile',region)
+        regionhatch=(root/'lcviewernoqt/painters/regionhatch.h').read_text()
+        self.assertIn('pathhatchtile.h',regionhatch)
+        self.assertIn('regiongeometry.h',regionhatch)
+        self.assertIn('painters/regionhatch.cpp',cmake)
         self.assertIn('#include "cadentitypath_p.h"',
                       (root/'lcviewernoqt/painters/regiongeometry.cpp').read_text())
         for test in (root/'unittest/lcviewernoqt/testhatchrecorder.cpp',
