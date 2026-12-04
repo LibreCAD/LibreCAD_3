@@ -76,6 +76,7 @@ if(WITH_RENDERER_TESTS)
         lcviewernoqt/painters/pathnumeric_p.h lcviewernoqt/painters/pathrecorder.cpp
         lcviewernoqt/painters/pathtransform.cpp
         lcviewernoqt/painters/pathtransform.h lcviewernoqt/painters/pathcommand.h
+        lcviewernoqt/painters/pathrecordinglimits.h
         lcviewernoqt/painters/pathrecorder.h lcviewernoqt/painters/pathpoint.h
         lcviewernoqt/painters/renderlimits.h lcviewernoqt/painters/pathstroke.cpp lcrenderer/rhi/CMakeLists.txt
         lcrenderer/rhi/renderer.cpp lcrenderer/rhi/renderer.h lcrenderer/rhi/shader_p.h lcrenderer/rhi/device_p.h

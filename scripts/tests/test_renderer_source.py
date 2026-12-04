@@ -274,6 +274,8 @@ class SourceBuildTests(unittest.TestCase):
         self.assertIn('#include "pathtransform.h"',command)
         self.assertNotIn('renderlimits.h',command)
         self.assertNotIn('RecordingLimits',command)
+        self.assertIn('lcviewernoqt/painters/pathrecordinglimits.h',
+                      (root/'lcrenderer/rhi/CMakeLists.txt').read_text())
         self.assertIn('#include "renderlimits.h"',(root/'lcviewernoqt/painters/pathfill.h').read_text())
         for header in ('pathrecorder.h','pathhatch.h','regiongeometry.h'):
             self.assertIn('#include "pathrecordinglimits.h"',(root/'lcviewernoqt/painters'/header).read_text())
