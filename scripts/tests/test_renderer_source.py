@@ -1118,11 +1118,11 @@ class HostSourceTests(unittest.TestCase):
                     self.assertEqual('offscreen',self.commands[-1][1]['QT_QPA_PLATFORM'])
                     libraries=[c for c,e in self.commands if '--target' in c and c[c.index('--target')+1]=='lcluascript']
                     self.assertEqual(1,len(libraries))
-                    workers='8' if self.args.platform=='MAC-X64' else runner.source_parallelism()
+                    workers='10' if self.args.platform=='MAC-X64' else runner.source_parallelism()
                     self.assertEqual(['lcluascript','--parallel',workers],libraries[0][libraries[0].index('--target')+1:])
 
     def test_macos_profiles_overlap_qt_tests_with_widget_compilation(self):
-        for platform,kind,workers in (('MAC-X64','both','8'),('MAC-X64','ui','8'),('MAC-ARM64','ui','6')):
+        for platform,kind,workers in (('MAC-X64','both','10'),('MAC-X64','ui','10'),('MAC-ARM64','ui','6')):
             with self.subTest(platform=platform,kind=kind),patch.object(runner,'native_platform',return_value=platform):
                 self.args.platform=platform;self.args.host_kind=kind
                 self.args.host_profile='dual-python';self.args.host_tests='ON';self.commands=[]
