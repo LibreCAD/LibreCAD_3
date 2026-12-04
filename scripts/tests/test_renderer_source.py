@@ -252,7 +252,8 @@ class SourceBuildTests(unittest.TestCase):
         root=inventory.REPO_ROOT
         modules={
             'pathtransform.h':('Transform',),
-            'pathcommand.h':('PaintState','PathCommand','RecordingLimits'),
+            'pathcommand.h':('PaintState','PathCommand'),
+            'pathrecordinglimits.h':('RecordingLimits',),
             'pathgeometry_curve.h':('CurveLimits','flatten'),
             'pathstroke.h':('StrokeStyle','prepareStroke','prepareStrokes'),
             'pathfill.h':('FillRule','prepareFill','prepareLinearGradient'),
@@ -269,7 +270,13 @@ class SourceBuildTests(unittest.TestCase):
         pathstroke=(root/'lcviewernoqt/painters/pathstroke.h').read_text()
         region=(root/'lcviewernoqt/painters/regiongeometry.h').read_text()
         transform=(root/'lcviewernoqt/painters/pathtransform.h').read_text()
-        self.assertIn('#include "pathtransform.h"',(root/'lcviewernoqt/painters/pathcommand.h').read_text())
+        command=(root/'lcviewernoqt/painters/pathcommand.h').read_text()
+        self.assertIn('#include "pathtransform.h"',command)
+        self.assertNotIn('renderlimits.h',command)
+        self.assertNotIn('RecordingLimits',command)
+        self.assertIn('#include "renderlimits.h"',(root/'lcviewernoqt/painters/pathfill.h').read_text())
+        for header in ('pathrecorder.h','pathhatch.h','regiongeometry.h'):
+            self.assertIn('#include "pathrecordinglimits.h"',(root/'lcviewernoqt/painters'/header).read_text())
         self.assertNotIn('#include "pathcommand.h"',transform)
         self.assertIn('#include "pathcommand.h"',pathfill+pathstroke)
         self.assertNotIn('pathrecorder.h',pathfill+pathstroke)

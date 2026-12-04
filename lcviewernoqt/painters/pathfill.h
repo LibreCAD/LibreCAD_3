@@ -1,5 +1,6 @@
 #pragma once
 #include "pathcommand.h"
+#include "renderlimits.h"
 
 namespace lc { namespace viewer { namespace render {
 enum class FillRule { EvenOdd, NonZero };

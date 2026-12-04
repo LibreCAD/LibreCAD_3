@@ -1,5 +1,6 @@
 #pragma once
 #include "pathcommand.h"
+#include "pathrecordinglimits.h"
 #include <vector>
 
 namespace lc { namespace viewer { namespace render {

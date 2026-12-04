@@ -1,5 +1,6 @@
 #pragma once
 #include "pathhatch.h"
+#include "pathrecordinglimits.h"
 
 namespace lc { namespace geo { class Region; } }
 namespace lc { namespace viewer { namespace render {

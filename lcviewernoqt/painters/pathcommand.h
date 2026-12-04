@@ -1,8 +1,6 @@
 #pragma once
 #include "pathtransform.h"
-#include "renderlimits.h"
 #include <array>
-#include <cstddef>
 #include <vector>
 
 namespace lc { namespace viewer { namespace render {
@@ -30,9 +28,5 @@ struct PathCommand {
     std::vector<PathElement> path; // append-time transformed double coordinates
     double pointDiameter = 0;
     PointUnits pointUnits = PointUnits::Physical;
-};
-struct RecordingLimits {
-    std::size_t elements = MaxFrameElements, commands = MaxFrameElements;
-    std::size_t stackDepth = 1024, dashElements = 1024;
 };
 }}}
