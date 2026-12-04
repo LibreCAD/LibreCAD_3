@@ -1487,7 +1487,10 @@ def build_rhi_source(args):
     env={k:v for k,v in os.environ.items() if not k.startswith('GTEST_') and k not in
          ('DISPLAY','XAUTHORITY','WAYLAND_DISPLAY','WAYLAND_SOCKET')}
     env['SOURCE_DATE_EPOCH']=str(int(time.time()))
-    deadline=time.monotonic()+args.timeout;commands=[]
+    # Reserve the unchanged command cap for the RHI test run after source preparation.
+    profile_budget=1200
+    source_build_budget=profile_budget-args.timeout
+    deadline=time.monotonic()+source_build_budget;commands=[]
     def step(command,name):
         where=directory/name;where.mkdir()
         remaining=deadline-time.monotonic()
@@ -1504,8 +1507,10 @@ def build_rhi_source(args):
     step(command,'configure')
     checks=source_check_graph(build)
     workers='10' if sys.platform=='darwin' and platform.machine().lower() in ('x86_64','amd64') else source_parallelism()
-    step([str(cmake),'--build',str(build),'--config','Release','--target',
-          'lcrenderer_source_checks','--parallel',workers],'compile')
+    targets=(*checks['required_targets'],'lcrenderer_source_checks')
+    for target in targets:
+        step([str(cmake),'--build',str(build),'--config','Release','--target',target,'--parallel',workers],
+             'compile-'+target)
     executable=build/'bin'/('lcunittest'+('.exe' if sys.platform=='win32' else ''))
     binary=sha256(executable.read_bytes());step([str(executable),'--gtest_list_tests'],'cpu-discovery')
     # Only remove lcunittest's established one-line version banner, not noise
@@ -1527,6 +1532,8 @@ def build_rhi_source(args):
         cpu_discovered_ids=discovered,cpu_executed_ids=sorted(tests),cpu_binary_sha256=binary,
         cmake=str(cmake),cmake_sha256=sha256(cmake.read_bytes()),artifacts_sha256=artifacts,library_matrix=libraries,
         library_group=getattr(args,'library_group','all'),source_sha256=inputs,
+        profile_budget_seconds=profile_budget,source_build_budget_seconds=source_build_budget,
+        command_timeout_seconds=args.timeout,
         cpu_headers=cpu_header_contract(build,True),cpu_header_sources_sha256=header_inputs,source_checks=checks,
         private_pch=private_pch_contract(build))
     (directory/'source-build.json').write_text(json.dumps(record,indent=2)+'\n')

@@ -514,13 +514,19 @@ class SourceBuildTests(unittest.TestCase):
                 patch.object(runner.time,'time',return_value=1700000000.9):directory=self.execute()
         record=json.loads((directory/'source-build.json').read_text())
         self.assertIs(record['phase_or_platform_accepted'],False)
-        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS),record['cpu_executed_ids']);self.assertEqual(4,len(self.commands))
+        self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS),record['cpu_executed_ids']);self.assertEqual(8,len(self.commands))
         for command,env in self.commands:
             self.assertNotIn('GTEST_FILTER',env);self.assertEqual('1700000000',env['SOURCE_DATE_EPOCH'])
         configure=self.commands[0][0];build=self.commands[1][0]
         for flag in ('WITH_QT_UI','WITH_PYTHONSCRIPT','WITH_LEGACY_OPENGL_RENDERER','WITH_PERSISTENCE'):
             self.assertIn('-D'+flag+':BOOL=OFF',configure)
-        self.assertEqual(['lcrenderer_source_checks'],build[build.index('--target')+1:build.index('--parallel')])
+        self.assertEqual('lcrenderertest',build[build.index('--target')+1])
+        self.assertEqual([*record['source_checks']['required_targets'],'lcrenderer_source_checks'],
+                         [command[command.index('--target')+1] for command,_ in self.commands[1:6]])
+        self.assertEqual(1200,record['profile_budget_seconds'])
+        self.assertEqual(record['profile_budget_seconds']-record['command_timeout_seconds'],
+                         record['source_build_budget_seconds'])
+        self.assertEqual(self.args.timeout,record['command_timeout_seconds'])
         self.assertEqual(len(runner.CPU_PUBLIC_HEADERS),len(record['cpu_headers']['objects_sha256']))
         self.assertEqual(set(runner.SOURCE_PRIVATE_PCH),set(record['source_checks']['private_pch']))
         self.assertEqual(set(runner.SOURCE_PRIVATE_PCH),set(record['private_pch']))
@@ -539,17 +545,19 @@ class SourceBuildTests(unittest.TestCase):
         self.omit_tga=True
         with self.assertRaisesRegex(ValueError,'Required TGA tests missing'):self.execute()
 
-    def test_aggregate_source_build_keeps_one_shared_300_second_deadline(self):
+    def test_source_rhi_build_splits_targets_under_profile_and_command_budgets(self):
         self.args.timeout=300;observed=[]
         def command(argv,where,timeout,env):
             observed.append((where.name,timeout))
             return self.command(argv,where,timeout,env)
-        with patch.object(runner.time,'monotonic',side_effect=[0,0,8.938,250,299.99]), \
+        with patch.object(runner.time,'monotonic',side_effect=[0,0,100,200,310,550,860,870,880]), \
                 patch.object(runner,'rhi_selection',return_value=self.selected), \
                 patch.object(runner,'run_command',side_effect=command):
             directory=runner.build_rhi_source(self.args)
-        self.assertEqual(['configure','compile','cpu-discovery','cpu-tests'],[name for name,_ in observed])
-        for (_,actual),expected in zip(observed,(300,291.062,50,.01)):
+        self.assertEqual(['configure','compile-lcrenderertest','compile-lcrenderer_headercheck',
+                          'compile-lcviewer_cpu_headercheck','compile-lcunittest','compile-lcrenderer_source_checks',
+                          'cpu-discovery','cpu-tests'],[name for name,_ in observed])
+        for (_,actual),expected in zip(observed,(300,300,300,300,300,40,30,20)):
             self.assertAlmostEqual(expected,actual)
             self.assertTrue(0<actual<=300)
         record=json.loads((directory/'source-build.json').read_text())
@@ -562,13 +570,13 @@ class SourceBuildTests(unittest.TestCase):
         def command(argv,where,timeout,env):
             observed.append((where.name,timeout))
             return self.command(argv,where,timeout,env)
-        with patch.object(runner.time,'monotonic',side_effect=[0,0,8.938,300.001]), \
+        with patch.object(runner.time,'monotonic',side_effect=[0,0,8.938,900.001]), \
                 patch.object(runner,'rhi_selection',return_value=self.selected), \
                 patch.object(runner,'run_command',side_effect=command):
             with self.assertRaisesRegex(ValueError,'Source build deadline expired'):
                 runner.build_rhi_source(self.args)
-        self.assertEqual(['configure','compile'],[name for name,_ in observed])
-        self.assertAlmostEqual(291.062,observed[-1][1])
+        self.assertEqual(['configure','compile-lcrenderertest'],[name for name,_ in observed])
+        self.assertAlmostEqual(300,observed[-1][1])
 
     def test_final_source_aggregate_never_prebuilds_kernel_even_on_intel_ninja(self):
         with patch.object(sys,'platform','darwin'),patch.object(runner.platform,'machine',return_value='x86_64'), \
@@ -576,7 +584,7 @@ class SourceBuildTests(unittest.TestCase):
             directory=self.execute()
         prebuild.assert_not_called()
         commands=json.loads((directory/'source-build.json').read_text())['commands']
-        self.assertEqual(4,len(commands))
+        self.assertEqual(8,len(commands))
 
     def test_source_rejects_missing_aggregate_dependency_before_compilation(self):
         def command(argv,where,timeout,env):
@@ -612,7 +620,7 @@ class SourceBuildTests(unittest.TestCase):
                 patch.object(runner,'run_command',side_effect=command):
             runner.build_rhi_source(self.args)
         self.args.app=None;self.args.build_dir=None
-        with patch.object(runner.time,'monotonic',side_effect=[212.007,512.008]), \
+        with patch.object(runner.time,'monotonic',side_effect=[212.007,1112.008]), \
                 patch.object(runner,'rhi_selection',return_value=self.selected),patch.object(runner,'run_command') as run:
             with self.assertRaisesRegex(ValueError,'deadline expired'):runner.build_rhi_source(self.args)
             run.assert_not_called()
@@ -1623,7 +1631,7 @@ class LibraryMatrixTests(unittest.TestCase):
         self.args.case_cmake_option=['dual:CMAKE_TOOLCHAIN_FILE=/sdk/dual']
         directory=self.execute();record=json.loads((directory/'source-build.json').read_text())
         self.assertEqual(list(runner.LIBRARY_PROFILES),[r['profile'] for r in record['library_matrix']])
-        self.assertEqual(78,len(self.commands))
+        self.assertEqual(82,len(self.commands))
         for r in record['library_matrix']:
             self.assertEqual(sorted({'S.A','S.B'}|runner.TGA_TEST_IDS|runner.GLEW_TEST_IDS|runner.LIFETIME_TEST_IDS),r['base_cpu_ids']);self.assertIs(r['phase_or_platform_accepted'],False)
             self.assertEqual(2 if r['options']['WITH_PYTHONSCRIPT'] else 0,len(r['python_ids']))
