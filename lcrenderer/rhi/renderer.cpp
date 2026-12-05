@@ -11,11 +11,6 @@
 #include <cstring>
 #include <stdexcept>
 #include <thread>
-#if defined(Q_OS_MACOS)
-#include <IOKit/IOKitLib.h>
-#include <objc/message.h>
-#include <objc/runtime.h>
-#endif
 
 namespace lc { namespace rhi {
 #ifdef LC_RHI_TEST_FAULTS
@@ -32,36 +27,6 @@ void require(bool condition, const char* message) {
 }
 using viewer::render::Frame;
 using viewer::render::Snapshot;
-detail::MetalIdentity selectedMetalIdentity(QRhi* device) {
-    detail::MetalIdentity result;
-#if defined(Q_OS_MACOS)
-    if (device->backend() != QRhi::Metal) return result;
-    const auto* handles = static_cast<const QRhiMetalNativeHandles*>(device->nativeHandles());
-    if (!handles || !handles->dev) return result;
-    const id metal = reinterpret_cast<id>(handles->dev);
-    const SEL registry = sel_registerName("registryID");
-    if (!class_respondsToSelector(object_getClass(metal), registry)) return result;
-    // registryID is a scalar uint64_t on both Metal ABIs; never inspect a different GPU.
-    const auto registryId = reinterpret_cast<std::uint64_t (*)(id, SEL)>(objc_msgSend)(metal, registry);
-    if (!registryId) return result;
-    const auto matching = IORegistryEntryIDMatching(registryId);
-    if (!matching) return result;
-    const auto entry = IOServiceGetMatchingService(kIOMainPortDefault, matching); // consumes matching
-    if (!entry) return result;
-    std::uint64_t actualId = 0;
-    io_name_t name = {};
-    const bool verified = IORegistryEntryGetRegistryEntryID(entry, &actualId) == KERN_SUCCESS && actualId == registryId &&
-            IOObjectGetClass(entry, name) == KERN_SUCCESS;
-    IOObjectRelease(entry); // Release the native reference before potentially throwing string allocation.
-    if (verified) {
-        result.registryId = registryId;
-        result.registryClass = name;
-    }
-#else
-    (void)device;
-#endif
-    return result;
-}
 }
 
 namespace {
@@ -129,18 +94,15 @@ struct OffscreenRenderer::Impl {
         require(minimum > 0 && maximum >= minimum, "Unavailable RHI texture capability limits");
         if (policyLimit < minimum) throw std::invalid_argument("Texture policy is below the device minimum");
         const auto native = device->driverInfo();
-        const auto identity = selectedMetalIdentity(device.get());
+        const auto identity = detail::selectedMetalIdentity(device.get());
 #if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
-        const bool intelMetal = api == Api::Metal;
+        const auto metalPlatform = api == Api::Metal ? detail::MetalPlatform::Intel : detail::MetalPlatform::None;
+#elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
+        const auto metalPlatform = api == Api::Metal ? detail::MetalPlatform::Arm64 : detail::MetalPlatform::None;
 #else
-        const bool intelMetal = false;
+        constexpr auto metalPlatform = detail::MetalPlatform::None;
 #endif
-#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
-        const bool armMetal = api == Api::Metal;
-#else
-        const bool armMetal = false;
-#endif
-        const auto kind = detail::deviceClass(native.deviceType, intelMetal, identity, armMetal);
+        const auto kind = detail::deviceClass(native.deviceType, metalPlatform, identity);
         info = {api, QString::fromUtf8(native.deviceName).toStdString(), kind, qVersion(),
                 executor.shaderIdentity().toStdString(), minimum, maximum, std::min(policyLimit, maximum),
                 int(native.deviceType), identity.registryId ? std::to_string(identity.registryId) : "", identity.registryClass};

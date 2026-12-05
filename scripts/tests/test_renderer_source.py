@@ -1170,7 +1170,8 @@ class HostSourceTests(unittest.TestCase):
                 for build in (c for c,e in self.commands if '--build' in c):
                     targets=build[build.index('--target')+1:build.index('--parallel')]
                     expected=(workers if 'lcui_widgets_objects' in targets or
-                              (platform=='MAC-X64' and 'lcunittest' in targets) else
+                              (platform=='MAC-X64' and any(name in targets for name in
+                                  ('lcui_objects','lcunittest'))) else
                               '10' if platform=='MAC-X64' else runner.source_parallelism())
                     self.assertEqual(expected,build[build.index('--parallel')+1])
 

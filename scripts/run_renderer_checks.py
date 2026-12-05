@@ -221,7 +221,8 @@ RHI_SOURCE_SMOKE_IDS = frozenset({
     'RenderBuildTest.TerminalFailuresReleaseAndRecreate',
 })
 RHI_REQUIRED_INPUTS = frozenset({
-    'lcrenderer/rhi/renderer.cpp', 'lcrenderer/rhi/executor.cpp', 'lcrenderer/rhi/executor_p.h',
+    'lcrenderer/rhi/renderer.cpp', 'lcrenderer/rhi/device.cpp', 'lcrenderer/rhi/executor.cpp',
+    'lcrenderer/rhi/executor_p.h',
     'lcrenderer/rhi/shader.cpp', 'lcrenderer/rhi/shader_p.h', 'lcrenderer/rhi/device_p.h',
     'lcrenderer/rhi/tests/buildtest.cpp', 'lcrenderer/rhi/tests/faults_p.h', 'lcrenderer/rhi/tests/provenance.h',
     'lcrenderer/rhi/shaders/triangles.vert', 'lcrenderer/rhi/shaders/triangles.frag',
@@ -1333,9 +1334,10 @@ def build_host_source(args):
             ('hosts',host_names),
             ('tests',test_names if not overlap_tests or split_intel_tests else [])):
         if names:
-            # Intel Mac widget and test objects need separate capped builds.
+            # Intel Mac UI, widget and test objects need separate capped builds.
             workers=('16' if args.platform=='MAC-X64' else '6') \
-                if overlap_tests and label in ('ui-widgets','tests') else host_workers
+                if overlap_tests and (label in ('ui-widgets','tests') or
+                                      (args.platform=='MAC-X64' and label=='ui-objects')) else host_workers
             step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',workers],label)
     if install:
         # This C archive is installed by TinySpline but is not a CLI link

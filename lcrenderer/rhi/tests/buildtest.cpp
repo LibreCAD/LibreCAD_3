@@ -627,39 +627,41 @@ TEST_F(RenderBuildTest, WrongBackendDoesNotFallback) {
     EXPECT_THROW(lc::rhi::createOffscreenRenderer(wrong), std::invalid_argument);
     pixel(renderer->render(ordinary()), 10, 10, {{255, 0, 0, 255}});
 }
-TEST(RenderFactoryTest, InvalidPolicyBeforeDeviceCreation) {
+TEST(RenderDeviceClassificationTest, RequiresVerifiedPlatformAndIdentity) {
     using D = QRhiDriverInfo;
     using lc::rhi::detail::deviceClass;
+    using lc::rhi::detail::MetalPlatform;
     const lc::rhi::detail::MetalIdentity verified{1, "AppleParavirtAccelerator"};
     for (const auto type : {D::UnknownDevice, D::VirtualDevice, D::IntegratedDevice, D::DiscreteDevice,
-                           D::ExternalDevice, D::CpuDevice})
-        for (bool intel : {false, true})
-            EXPECT_EQ("unknown", deviceClass(type, intel, {1, "AppleParavirtGPU"}));
-    for (const auto type : {D::UnknownDevice, D::VirtualDevice, D::IntegratedDevice, D::DiscreteDevice,
                            D::ExternalDevice, D::CpuDevice}) {
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::None, {1, "AppleParavirtGPU"}));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Intel, {1, "AppleParavirtGPU"}));
         EXPECT_EQ(type == D::IntegratedDevice ? "virtual" : "unknown",
-                  deviceClass(type, false, {1, "AppleParavirtGPU"}, true));
-        EXPECT_EQ("unknown", deviceClass(type, true, {1, "AppleParavirtGPU"}, true));
-        EXPECT_EQ("unknown", deviceClass(type, false, {0, "AppleParavirtGPU"}, true));
+                  deviceClass(type, MetalPlatform::Arm64, {1, "AppleParavirtGPU"}));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Arm64, {0, "AppleParavirtGPU"}));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::None, {1, "AppleParavirtAccelerator"}));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Arm64, {1, "AppleParavirtAccelerator"}));
     }
     for (const auto* name : {"", "Apple Paravirtual device", "AppleParavirtGPUSpoof", "AppleParavirtAccelerator"})
-        EXPECT_NE("virtual", deviceClass(D::IntegratedDevice, false, {1, name}, true));
+        EXPECT_NE("virtual", deviceClass(D::IntegratedDevice, MetalPlatform::Arm64, {1, name}));
     for (const auto type : {D::UnknownDevice, D::VirtualDevice}) {
-        EXPECT_EQ("virtual", deviceClass(type, true, verified));
-        EXPECT_EQ("unknown", deviceClass(type, true, verified, true));
-        EXPECT_EQ("unknown", deviceClass(type, false, verified));
-        EXPECT_EQ("unknown", deviceClass(type, true, {}));
-        EXPECT_EQ("unknown", deviceClass(type, true, {0, verified.registryClass}));
-        EXPECT_EQ("unknown", deviceClass(type, true, {1, "Apple Paravirtual device"}));
-        EXPECT_EQ("unknown", deviceClass(type, true, {1, "AppleParavirtAcceleratorSpoof"}));
+        EXPECT_EQ("virtual", deviceClass(type, MetalPlatform::Intel, verified));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Arm64, verified));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::None, verified));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Intel, {}));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Intel, {0, verified.registryClass}));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Intel, {1, "Apple Paravirtual device"}));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Intel, {1, "AppleParavirtAcceleratorSpoof"}));
     }
     for (const auto type : {D::IntegratedDevice, D::DiscreteDevice, D::ExternalDevice}) {
-        EXPECT_EQ("unknown", deviceClass(type, true, verified));
-        EXPECT_EQ("unknown", deviceClass(type, false, verified));
-        EXPECT_EQ("hardware", deviceClass(type, true, {}));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::Intel, verified));
+        EXPECT_EQ("unknown", deviceClass(type, MetalPlatform::None, verified));
+        EXPECT_EQ("hardware", deviceClass(type, MetalPlatform::Intel, {}));
     }
-    EXPECT_EQ("unknown", deviceClass(D::CpuDevice, true, verified));
-    EXPECT_EQ("software", deviceClass(D::CpuDevice, true, {}));
+    EXPECT_EQ("unknown", deviceClass(D::CpuDevice, MetalPlatform::Intel, verified));
+    EXPECT_EQ("software", deviceClass(D::CpuDevice, MetalPlatform::Intel, {}));
+}
+TEST(RenderFactoryTest, RejectsInvalidTexturePolicyBeforeDeviceCreation) {
     for (int limit : {-1, 0, lc::viewer::render::MaxFrameDimension + 1})
         EXPECT_THROW(lc::rhi::createOffscreenRenderer(nativeApi, limit), std::invalid_argument);
 }

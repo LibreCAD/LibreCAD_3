@@ -45,11 +45,13 @@ sixty fresh second-attempt executions or pristine first-attempt success.
 ### Current full-plan implementation — 2026-12-05
 
 R2.4 remains provisional and incomplete. The Qt-free public `OffscreenRenderer`
-API is unchanged; its private QRhi implementation is now separated into three
-modules: `renderer.cpp` owns device/target/readback lifecycle, `executor.cpp`
-owns command submission and per-device pipelines, and `shader.cpp` owns trusted
-embedded-shader loading/reflection. `executor_p.h` is private, and the shared
-coverage-resolution count keeps stencil allocation and draw submission aligned.
+API is unchanged; its private QRhi implementation is separated by responsibility:
+`renderer.cpp` owns target/readback lifecycle, `device.cpp` owns selected native
+identity lookup, `executor.cpp` owns command submission and per-device pipelines,
+and `shader.cpp` owns trusted embedded-shader loading/reflection. The private
+device API uses one typed Metal platform value, while `executor_p.h` and
+`device_p.h` remain private. The shared coverage-resolution count keeps stencil
+allocation and draw submission aligned.
 The CPU API remains split by path recording, strokes, fills, gradients, regions,
 hatches and frame assembly, with `pathgeometry.h` retained only as a compatibility
 umbrella.
@@ -73,6 +75,18 @@ application/widget/cache integration and cross-device error certification.
 R0, D1–D6, physical hardware, package, release and retirement gates remain open.
 Legacy remains default; upstream reconciliation remains separate. Local checks
 and source-CI results do not accept a migration phase.
+
+Follow-up run `47552058477` on `65e78e236440358933cd429f2bbecb6ccd2e7db3`
+found one Intel Mac tests-on UI-object build timeout at the unchanged 300-second
+command cap; the failed command used 10 workers and reached Ninja step 51/54.
+The candidate raises only that tests-on MAC-X64 `lcui_objects` build to 16
+workers. Targets, tests, per-command caps and the 1,200-second profile budget
+stay unchanged. The same refinement replaces the contradictory Intel/ARM
+diagnostic booleans with one typed platform value and moves native Metal
+identity lookup into a private device module. The Mac ARM64 RHI target and
+focused classification/source tests pass locally; fresh five-platform CI on
+the exact candidate SHA is required. Legacy remains default and all gates stay
+open.
 
 ### Prior full-plan implementation checkpoint — 2026-12-03
 
@@ -4276,6 +4290,7 @@ the moving documentation is not a version-14 provider pin.
 |---|---|---|
 | 2026-12-05 | Provisional R2.4 hatch-mask frame and executor slice | Add an optional typed stencil-mask vertex range to ordered draw commands; pack mask and union ink atomically, reject overlapping/indexed mask ranges, clear and reuse stencil per command, and blend each clipped ink pixel once. Add R2 inventory inputs and three regressions. The 65-case/255-variant inventory validates; all 916 script tests pass with 12 expected macOS skips, 23 frame/hatch CPU tests pass, and the RHI vertex-budget regression passes. `lcrenderertest` and `lcunittest` build on macOS ARM64 Qt 6.12.0. This host has no qualified Metal device, so hatch pixel execution remains pending hosted source CI. Keep legacy default, every acceptance gate open and unchanged, and upstream reconciliation separate. |
 | 2026-12-05 | Isolate QRhi execution and shader validation behind private modules | Keep the Qt-free `OffscreenRenderer` API unchanged while separating host lifecycle, command execution and shader validation; centralize the executor's coverage count. macOS ARM64 Qt 6.12.0 configures and builds `lcrenderertest`; factory/frame/shader tests pass 8/8 and the full script suite runs 916 tests, with 904 passes and 12 expected macOS skips. The local R1 runner rejects unknown translated-host state, and direct Metal rendering has no `MTLDevice`, so local pixel acceptance is not claimed. Exact-head run `47511097136` passed all 67 jobs on `d0ec8a4a225c4bfc3d4bc6c777e1dcbee464abaf`, including five-platform source profiles and Intel RHI/Python profiles; virtual Metal remains source-CI evidence only. Assertions/timeouts are unchanged; legacy stays default, gates remain open, and upstream reconciliation stays separate. |
+| 2026-12-05 | Type device diagnostics and isolate native identity lookup | Replace the independent Intel/ARM diagnostic booleans with one `MetalPlatform` enum and move selected-GPU IOKit lookup into a private device module; keep renderer lifecycle focused. Preserve native-class and QRhi-type classification cases. macOS ARM64 Qt 6.12.0 rebuilds `lcrenderertest`; classification and focused source regressions pass locally. Prior run `47552058477` on `65e78e236440358933cd429f2bbecb6ccd2e7db3` exposed one `lcui_objects` timeout at 10 workers under the existing 300-second cap. The candidate raises only that tests-on MAC-X64 command to 16 workers; all targets/tests and 300/1,200-second limits remain. Require fresh exact-SHA five-platform CI; legacy stays default, gates remain open, and upstream reconciliation stays separate. |
 |---|---|---|
 | 2026-12-04 | Retune the Intel Mac UI source build without changing its command cap | Fresh run `47437268850` passed 54 jobs before the MAC-X64 UI/tests-ON profile timed out at its unchanged 300-second cap, with 132/151 objects built and no compiler error. Increase only that combined widget/test/header-check build's parallel workers from 12 to 16; keep all targets, checks, assertions, per-command caps and the 1,200-second host-profile budget unchanged. The focused host-source suite passes 160/160. Commit and start a fresh exact-SHA five-platform cohort; inspect and fix any further failures. Legacy remains default, acceptance gates remain open, and upstream reconciliation stays separate. |
 | 2026-12-05 | Split Intel Mac UI and test compilation under unchanged caps | Run `47447313777` showed the MAC-X64 UI/tests-ON combined widget/test/header-check command reached 130/151 objects before its 300-second cap, with no compiler error. Run `47489042466` confirmed the combined `both` profile still timed out at 119/151 with 20 workers; the increase did not help. Build `lcui_widgets_objects` and the unchanged `lcunittest` plus CPU-header-check targets in separate commands at 16 workers each, retaining the 300-second command cap, 1,200-second profile budget, all tests and assertions. The isolated MAC-X64 core library profiles completed with their artifacts, and the failed combined profile also retained its artifact. Validate locally and rerun the exact five-platform matrix; keep legacy default, acceptance gates open, and upstream reconciliation separate. |
