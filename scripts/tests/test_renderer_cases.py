@@ -518,7 +518,7 @@ class CaseInputTests(unittest.TestCase):
         self.assertEqual({'F' + str(i) for i in range(1, 13)},
                          {f for c in self.base['cases'] for f in c['features']})
         self.assertEqual(65, len(self.base['cases']))
-        self.assertEqual(255, len(self.real['requirements']))
+        self.assertEqual(256, len(self.real['requirements']))
         self.assertEqual(6, len(self.real['fixtures']))
         self.assertNotIn('configurations', self.real)  # M3 is not qualified here.
         for required in self.real['requirements']:
@@ -1200,7 +1200,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_real_inventory_relations_and_not_execution(self):
         self.assertEqual(191, len(self.real['configurations']))
-        self.assertEqual(255, len(self.real['requirements']))
+        self.assertEqual(256, len(self.real['requirements']))
         summary = inventory.case_inventory_summary(self.real)
         self.assertFalse(summary['execution_evidence'])
         self.assertEqual('renderer-case-inventory', summary['evidence_kind'])
@@ -1558,7 +1558,7 @@ class SelectionTests(unittest.TestCase):
         summary = json.loads(result.stdout)
         self.assertEqual('renderer-case-inventory', summary['evidence_kind'])
         self.assertFalse(summary['execution_evidence'])
-        self.assertEqual(255, summary['variants'])
+        self.assertEqual(256, summary['variants'])
         args += ('--stage', 'R2', '--configuration', 'source-linux/LINUX-X64/rhi-only/offscreen/xcb/software')
         result, repeat = self.cli(*args), self.cli(*args)
         self.assertEqual(0, result.returncode, result.stderr)

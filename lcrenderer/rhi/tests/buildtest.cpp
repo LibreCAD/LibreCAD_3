@@ -456,9 +456,17 @@ TEST_F(RenderBuildTest, GradientFillUsesStraightAlphaInterpolation) {
     pixel(result,4,4,{{52,0,20,72}});
     pixel(result,8,4,{{64,0,72,136}});
 }
+void verifyHatchMask(lc::rhi::OffscreenRenderer& renderer, const FixtureCase& c);
 TEST_F(RenderBuildTest, HatchMaskClipsAndResolvesCoverage) {
-    using namespace lc::viewer::render;
     const FixtureCase c(contractDataset("rhi-hatch-mask"), "ordinary");
+    verifyHatchMask(*renderer, c);
+}
+TEST_F(RenderBuildTest, HatchMaskConcaveHoleUsesActualIntersection) {
+    const FixtureCase c(contractDataset("rhi-hatch-mask"), "concave");
+    verifyHatchMask(*renderer, c);
+}
+void verifyHatchMask(lc::rhi::OffscreenRenderer& renderer, const FixtureCase& c) {
+    using namespace lc::viewer::render;
     c.keys({"size", "outer", "hole", "line", "line-width", "rgba", "duplicate-lines",
             "inside-probe", "hole-probe", "outside-probe", "operations"});
     check(c.input("operations", "strings", "none").toArray() == QJsonArray({
@@ -471,19 +479,36 @@ TEST_F(RenderBuildTest, HatchMaskClipsAndResolvesCoverage) {
         check(xy.size() == 2, "Invalid hatch-mask point");
         return Point{xy[0].toDouble(), xy[1].toDouble()};
     };
-    auto corners = [&](const char* key) {
+    auto points = [&](const char* key) {
         const auto values = c.input(key, "points2", "physical-pixel").toArray();
-        check(values.size() == 2, "Invalid hatch-mask rectangle");
-        return std::array<Point, 2>{{{values[0].toArray()[0].toDouble(), values[0].toArray()[1].toDouble()},
-                                     {values[1].toArray()[0].toDouble(), values[1].toArray()[1].toDouble()}}};
+        std::vector<Point> result;
+        for (const auto& value : values) {
+            const auto xy = value.toArray();
+            check(xy.size() == 2, "Invalid hatch-mask point");
+            result.push_back({xy[0].toDouble(), xy[1].toDouble()});
+        }
+        check(result.size() >= 2, "Invalid hatch-mask contour");
+        return result;
     };
     const int width = integer(size[0]), height = integer(size[1]);
-    const auto outer = corners("outer"), hole = corners("hole"), line = corners("line");
+    const auto outer = points("outer"), hole = points("hole"), line = points("line");
+    check(line.size() == 2, "Invalid hatch-mask line");
     const auto rgba = c.input("rgba", "bytes", "8bit-channel").toArray();
     check(rgba.size() == 4, "Invalid hatch-mask color");
     PathRecorder maskRecorder; maskRecorder.antialias(false);
-    maskRecorder.rectangle(outer[0], outer[1].x - outer[0].x, outer[1].y - outer[0].y);
-    maskRecorder.rectangle(hole[0], hole[1].x - hole[0].x, hole[1].y - hole[0].y);
+    auto contour = [&](const std::vector<Point>& vertices) {
+        check(vertices.size() >= 3, "Invalid hatch-mask polygon");
+        maskRecorder.moveTo(vertices.front());
+        for (std::size_t i = 1; i < vertices.size(); ++i) maskRecorder.lineTo(vertices[i]);
+        maskRecorder.closePath();
+    };
+    auto shape = [&](const std::vector<Point>& vertices) {
+        if (vertices.size() == 2)
+            maskRecorder.rectangle(vertices[0], vertices[1].x - vertices[0].x,
+                                   vertices[1].y - vertices[0].y);
+        else contour(vertices);
+    };
+    shape(outer); shape(hole);
     maskRecorder.fill();
     const auto mask = prepareFill(maskRecorder.commands().at(0), FillRule::EvenOdd);
     PathRecorder inkRecorder; inkRecorder.antialias(false);
@@ -502,7 +527,7 @@ TEST_F(RenderBuildTest, HatchMaskClipsAndResolvesCoverage) {
     const auto frame = std::move(builder).finish();
     ASSERT_EQ(1u, frame.draws.size());
     ASSERT_TRUE(frame.draws[0].hasStencilMask());
-    const auto result = renderer->render(frame);
+    const auto result = renderer.render(frame);
     EXPECT_EQ(integer(c.expected("draw-count", "integer", "count")), int(result.drawCount));
     const auto readPixel = [&](const char* key) {
         const Point p = point(key);

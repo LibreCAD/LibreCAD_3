@@ -150,7 +150,7 @@
     {
       "id": "contracts",
       "path": "unittest/rendering/fixtures/renderer_contracts.json",
-      "sha256": "713e4fc21b426d03355b67a5a7dcbcf063ef26d1c489fd0d04883c77a463f597",
+      "sha256": "5fef7d0e359cfef341383124ed39801099d98277c2d4bbb69c2b74fe30ce99f9",
       "kind": "contracts",
       "license": "GPL-3.0-or-later",
       "notice": "LICENSE",
@@ -999,6 +999,7 @@
       "binding": "proposed-gtest",
       "variants": [
         {"id":"ordinary","test":"RenderBuildTest.HatchMaskClipsAndResolvesCoverage","expect":"success","oracles":["pixels","contracts"]},
+        {"id":"concave","test":"RenderBuildTest.HatchMaskConcaveHoleUsesActualIntersection","expect":"success","oracles":["pixels","contracts"]},
         {"id":"empty","test":"RenderBuildTest.HatchMaskEmptyIsNoOp","expect":"success","oracles":["contracts"]},
         {"id":"limit","test":"RenderFrameContractTest.HatchMaskLimitFailsAtomically","expect":"diagnostic","oracles":["contracts"],"reason":"vertex-limit"}
       ],

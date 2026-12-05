@@ -70,8 +70,20 @@ x64/ARM64, Windows x64 and Intel RHI/Python profiles. Verified virtual-Metal
 routes are source-CI evidence only; they do not establish hardware, widget,
 application, or phase acceptance.
 
-Next: continue R2.4 antialiasing, hatch-mask intersection,
-application/widget/cache integration and cross-device error certification.
+The R2.4 hatch-mask regression now also covers a concave L-shaped mask with a
+hole and a duplicated diagonal hatch crossing both cutouts. One private test
+helper handles rectangle and polygon contours; the fixture and case manifest
+are hash-synchronized. Local RHI target build, inventory validation (65 cases /
+256 variants), inventory regressions (116/116), and renderer-source script
+regressions (160/160) pass. The complete repository script suite passes 917
+tests with 12 expected macOS skips. The new GPU pixel case cannot execute on this Mac:
+Qt reports no usable Metal device. It remains unverified until the refreshed
+exact-head five-platform source CI completes; none of this evidence closes a
+platform or rendering acceptance gate.
+
+Next: continue R2.4 antialiasing, application/widget/cache integration and
+cross-device error certification, and verify the new hatch-mask pixel case in
+hosted source CI.
 R0, D1–D6, physical hardware, package, release and retirement gates remain open.
 Legacy remains default; upstream reconciliation remains separate. Local checks
 and source-CI results do not accept a migration phase.
