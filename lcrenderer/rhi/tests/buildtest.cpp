@@ -100,12 +100,10 @@ int integer(const QJsonValue& value, int minimum = 0, int maximum = lc::viewer::
           "Invalid bounded R1 integer");
     return int(v);
 }
-class ContractCase {
+class FixtureCase {
 public:
-    ContractCase(const QJsonObject& dataset, const char* variant,
-                 const char* caseId = "rhi-build-options")
-        : body(dataset.value(variant).toObject()), name(variant), id(caseId) {
-        check(body.value("inputs").isObject() && body.value("assertions").isArray(), "Invalid R1 case");
+    FixtureCase(const QJsonObject& dataset, const char* variant) : body(dataset.value(variant).toObject()) {
+        check(body.value("inputs").isObject() && body.value("assertions").isArray(), "Invalid renderer fixture case");
     }
     void keys(QStringList expected) const {
         std::sort(expected.begin(), expected.end());
@@ -167,14 +165,14 @@ public:
         check(input("limit-kind", "text", "none") == "injected-renderer-policy", "Wrong R1 limit kind");
         return integer(input("texture-limit", "integer", "physical-pixel"), 1);
     }
-    void record(QJsonObject observations) const {
-        ::testing::Test::RecordProperty("rhi_case", id + "." + name);
-        ::testing::Test::RecordProperty("rhi_observations", QJsonDocument(observations).toJson(QJsonDocument::Compact).toStdString());
-    }
 private:
     QJsonObject body;
-    std::string name, id;
 };
+void recordR1Case(const char* variant, QJsonObject observations) {
+    ::testing::Test::RecordProperty("rhi_case", std::string("rhi-build-options.") + variant);
+    ::testing::Test::RecordProperty("rhi_observations",
+        QJsonDocument(observations).toJson(QJsonDocument::Compact).toStdString());
+}
 QJsonArray bytes(const Snapshot& snapshot) {
     QJsonArray result;
     for (auto value : snapshot.rgba) result.append(int(value));
@@ -202,7 +200,7 @@ protected:
         dataset = contracts(); // Reject missing/changed fixture bytes before native device creation.
         const std::string test = ::testing::UnitTest::GetInstance()->current_test_info()->name();
         const int limit = test == "RhiLimit" || test == "TexturePolicyRecovery"
-            ? ContractCase(dataset, "limit").policyLimit() : lc::viewer::render::MaxFrameDimension;
+            ? FixtureCase(dataset, "limit").policyLimit() : lc::viewer::render::MaxFrameDimension;
         if (!app) app.reset(new QGuiApplication(appArgc, appArgv));
         renderer = lc::rhi::createOffscreenRenderer(nativeApi, limit);
         info = renderer->deviceInfo();
@@ -234,7 +232,7 @@ protected:
     }
 };
 TEST_F(RenderBuildTest, RhiOrdinary) {
-    const ContractCase c(dataset, "ordinary");
+    const FixtureCase c(dataset, "ordinary");
     const auto frame = c.quad();
     const auto result = renderer->render(frame);
     ASSERT_EQ(frame.width, result.width); ASSERT_EQ(frame.height, result.height);
@@ -244,11 +242,12 @@ TEST_F(RenderBuildTest, RhiOrdinary) {
     EXPECT_EQ(c.expected("normalized-rgba", "bytes", "8bit-channel"), bytes(result));
     EXPECT_EQ("backend", c.expected("actual-backend", "configuration", "none"));
     RecordProperty("rhi_indexed_draw_count", result.indexedDrawCount);
-    c.record({{"normalized-rgba", bytes(result)}, {"draw-count", int(result.drawCount)},
-              {"actual-backend", info.api == Api::Metal ? "metal" : "vulkan"}});
+    recordR1Case("ordinary",
+        {{"normalized-rgba", bytes(result)}, {"draw-count", int(result.drawCount)},
+         {"actual-backend", info.api == Api::Metal ? "metal" : "vulkan"}});
 }
 TEST_F(RenderBuildTest, RhiEmpty) {
-    const ContractCase c(dataset, "empty");
+    const FixtureCase c(dataset, "empty");
     c.keys({"size"});
     const auto result = renderer->render(c.frame());
     EXPECT_EQ(integer(c.expected("draw-count", "integer", "count")), int(result.drawCount));
@@ -257,10 +256,11 @@ TEST_F(RenderBuildTest, RhiEmpty) {
     EXPECT_EQ(ready.toBool(), result.targetReady);
     EXPECT_TRUE(result.rgba.empty());
     EXPECT_EQ(0u, result.indexedDrawCount);
-    c.record({{"draw-count", int(result.drawCount)}, {"target-ready", result.targetReady}});
+    recordR1Case("empty",
+        {{"draw-count", int(result.drawCount)}, {"target-ready", result.targetReady}});
 }
 TEST_F(RenderBuildTest, RhiLimit) {
-    const ContractCase c(dataset, "limit");
+    const FixtureCase c(dataset, "limit");
     const int limit = c.policyLimit();
     ASSERT_EQ(limit, info.textureLimit);
     ASSERT_GT(info.textureSizeMax, limit); // Exercise policy, not physical allocation exhaustion.
@@ -277,7 +277,8 @@ TEST_F(RenderBuildTest, RhiLimit) {
     }
     EXPECT_EQ(c.expected("diagnostic", "text", "none").toString().toStdString(), diagnostic);
     EXPECT_EQ(integer(c.expected("accepted-output-count", "integer", "count")), accepted);
-    c.record({{"diagnostic", QString::fromStdString(diagnostic)}, {"accepted-output-count", accepted}});
+    recordR1Case("limit",
+        {{"diagnostic", QString::fromStdString(diagnostic)}, {"accepted-output-count", accepted}});
 }
 // Preserve the nonuniform orientation check separately from the fixture's full quad.
 TEST_F(RenderBuildTest, TriangleOrientation) {
@@ -304,7 +305,7 @@ TEST_F(RenderBuildTest, SuspendAndResume) {
 }
 TEST_F(RenderBuildTest, IndexedBufferReuse) {
     renderer->render(ordinary());
-    auto quad = ContractCase(dataset, "ordinary").quad();
+    auto quad = FixtureCase(dataset, "ordinary").quad();
     auto result = renderer->render(quad);
     EXPECT_EQ(1u, result.indexedDrawCount);
     pixel(result, 1, 1, {{255, 0, 0, 255}});
@@ -322,7 +323,7 @@ TEST_F(RenderBuildTest, IndexedBufferReuse) {
     EXPECT_TRUE(renderer->render(quad).targetReady); // Reuse both larger buffers.
 }
 TEST_F(RenderBuildTest, InvalidIndexRecovery) {
-    auto quad = ContractCase(dataset, "ordinary").quad();
+    auto quad = FixtureCase(dataset, "ordinary").quad();
     quad.indices[0] = std::numeric_limits<std::uint32_t>::max();
     EXPECT_THROW(renderer->render(quad), std::invalid_argument);
     quad.indices[0] = 0;
@@ -346,7 +347,7 @@ TEST_F(RenderBuildTest, TexturePolicyRecovery) {
     const lc::rhi::TextureSizeLimitError bounded(7, 3);
     EXPECT_EQ(3, bounded.minimum());
     EXPECT_EQ(7, bounded.maximum());
-    pixel(renderer->render(ContractCase(dataset, "ordinary").quad()), 1, 1, {{255, 0, 0, 255}});
+    pixel(renderer->render(FixtureCase(dataset, "ordinary").quad()), 1, 1, {{255, 0, 0, 255}});
 }
 TEST_F(RenderBuildTest, ClearOnly) {
     Frame f; f.width = 5; f.height = 3; f.clear = {{0, 0, 1, 1}};
@@ -457,7 +458,7 @@ TEST_F(RenderBuildTest, GradientFillUsesStraightAlphaInterpolation) {
 }
 TEST_F(RenderBuildTest, HatchMaskClipsAndResolvesCoverage) {
     using namespace lc::viewer::render;
-    const ContractCase c(contractDataset("rhi-hatch-mask"), "ordinary", "hatch-mask");
+    const FixtureCase c(contractDataset("rhi-hatch-mask"), "ordinary");
     c.keys({"size", "outer", "hole", "line", "line-width", "rgba", "duplicate-lines",
             "inside-probe", "hole-probe", "outside-probe", "operations"});
     check(c.input("operations", "strings", "none").toArray() == QJsonArray({
@@ -513,12 +514,10 @@ TEST_F(RenderBuildTest, HatchMaskClipsAndResolvesCoverage) {
     EXPECT_EQ(c.expected("inside-rgba", "bytes", "8bit-channel").toArray(), readPixel("inside-probe"));
     EXPECT_EQ(c.expected("hole-rgba", "bytes", "8bit-channel").toArray(), readPixel("hole-probe"));
     EXPECT_EQ(c.expected("outside-rgba", "bytes", "8bit-channel").toArray(), readPixel("outside-probe"));
-    c.record({{"draw-count", int(result.drawCount)}, {"inside-rgba", readPixel("inside-probe")},
-              {"hole-rgba", readPixel("hole-probe")}, {"outside-rgba", readPixel("outside-probe")} });
 }
 TEST_F(RenderBuildTest, HatchMaskEmptyIsNoOp) {
     using namespace lc::viewer::render;
-    const ContractCase c(contractDataset("rhi-hatch-mask"), "empty", "hatch-mask");
+    const FixtureCase c(contractDataset("rhi-hatch-mask"), "empty");
     c.keys({"size", "operations"});
     check(c.input("operations", "strings", "none").toArray() == QJsonArray({"clear-transparent", "empty-mask", "empty-ink"}),
           "Unsupported empty hatch-mask operation sequence");
@@ -529,11 +528,10 @@ TEST_F(RenderBuildTest, HatchMaskEmptyIsNoOp) {
     const auto result = renderer->render(std::move(builder).finish());
     EXPECT_EQ(integer(c.expected("draw-count", "integer", "count")), int(result.drawCount));
     EXPECT_EQ(c.expected("target-ready", "boolean", "none").toBool(), result.targetReady);
-    c.record({{"draw-count", int(result.drawCount)}, {"target-ready", result.targetReady}});
 }
 TEST(RenderFrameContractTest, HatchMaskLimitFailsAtomically) {
     using namespace lc::viewer::render;
-    const ContractCase c(contractDataset("rhi-hatch-mask"), "limit", "hatch-mask");
+    const FixtureCase c(contractDataset("rhi-hatch-mask"), "limit");
     c.keys({"max-mask-vertices", "requested-mask-triangles"});
     check(integer(c.input("max-mask-vertices", "integer", "count"), 0, int(MaxFrameElements)) == int(MaxFrameElements),
           "Changed hatch-mask vertex budget");
@@ -549,8 +547,6 @@ TEST(RenderFrameContractTest, HatchMaskLimitFailsAtomically) {
     const auto frame = std::move(builder).finish();
     EXPECT_TRUE(frame.vertices.empty()); EXPECT_TRUE(frame.draws.empty());
     EXPECT_EQ(integer(c.expected("accepted-output-count", "integer", "count")), int(frame.vertices.size()));
-    c.record({{"diagnostic", QString::fromStdString(diagnostic)},
-              {"accepted-output-count", int(frame.vertices.size())}});
 }
 TEST_F(RenderBuildTest, OrderedCoverageAllowsMixedIndexedAndNonIndexedRanges) {
     Frame f; f.width = f.height = 16; f.clear = {{0, 0, 0, 0}};
