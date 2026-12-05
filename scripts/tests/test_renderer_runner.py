@@ -19,6 +19,12 @@ import run_renderer_checks as runner
 import validate_renderer_inventory as inventory
 
 
+class RhiSourceSmokeInventoryTests(unittest.TestCase):
+    def test_smoke_ids_use_the_device_fixture(self):
+        self.assertTrue(runner.RHI_SOURCE_SMOKE_IDS)
+        self.assertTrue(all(name.startswith('RenderBuildTest.') for name in runner.RHI_SOURCE_SMOKE_IDS))
+
+
 class RhiRunnerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
