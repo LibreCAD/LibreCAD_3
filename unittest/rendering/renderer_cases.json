@@ -150,7 +150,7 @@
     {
       "id": "contracts",
       "path": "unittest/rendering/fixtures/renderer_contracts.json",
-      "sha256": "794aa4c6f7210e946968b06687f2750084b15e5db7687241d53997cfa721566f",
+      "sha256": "713e4fc21b426d03355b67a5a7dcbcf063ef26d1c489fd0d04883c77a463f597",
       "kind": "contracts",
       "license": "GPL-3.0-or-later",
       "notice": "LICENSE",
@@ -979,6 +979,28 @@
         {"id":"reload","test":"RenderImageTest.ImageReload","expect":"success","oracles":["pixels","contracts"]},
         {"id":"eviction","test":"RenderImageTest.ImageEviction","expect":"success","oracles":["contracts","pixels"]},
         {"id":"owner-recreate","test":"RenderImageTest.ImageOwnerRecreate","expect":"success","oracles":["contracts","pixels"]}
+      ],
+      "requires": ["rhi"]
+    },
+    {
+      "id": "hatch-mask",
+      "stage": "R2",
+      "features": ["F4"],
+      "methods": ["void fill()"],
+      "consumers": ["lcviewernoqt-drawitems-lcvhatch-cpp","lcviewernoqt-drawitems-lcvhatch-h"],
+      "configurations": ["source-linux","gui-less-linux","source-windows","gui-less-windows","source-macos","gui-less-macos"],
+      "profiles": ["rhi-only","dual","scripted","rhi-offscreen","rhi-cli","rhi-cli-python"],
+      "modes": ["offscreen"],
+      "devices": ["software","hardware"],
+      "fixture": "contracts",
+      "dataset": "rhi-hatch-mask",
+      "assets": [],
+      "decisions": ["D3"],
+      "binding": "proposed-gtest",
+      "variants": [
+        {"id":"ordinary","test":"RenderBuildTest.HatchMaskClipsAndResolvesCoverage","expect":"success","oracles":["pixels","contracts"]},
+        {"id":"empty","test":"RenderBuildTest.HatchMaskEmptyIsNoOp","expect":"success","oracles":["contracts"]},
+        {"id":"limit","test":"RenderFrameContractTest.HatchMaskLimitFailsAtomically","expect":"diagnostic","oracles":["contracts"],"reason":"vertex-limit"}
       ],
       "requires": ["rhi"]
     },

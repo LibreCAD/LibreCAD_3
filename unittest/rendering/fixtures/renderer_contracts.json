@@ -2312,6 +2312,49 @@
         ]
       }
     },
+    "rhi-hatch-mask": {
+      "ordinary": {
+        "inputs": {
+          "size": {"type":"integers","unit":"physical-pixel","value":[16,16]},
+          "outer": {"type":"points2","unit":"physical-pixel","value":[[2,2],[14,14]]},
+          "hole": {"type":"points2","unit":"physical-pixel","value":[[6,6],[10,10]]},
+          "line": {"type":"points2","unit":"physical-pixel","value":[[0,8],[16,8]]},
+          "line-width": {"type":"number","unit":"physical-pixel","value":4},
+          "rgba": {"type":"bytes","unit":"8bit-channel","value":[255,0,0,128]},
+          "duplicate-lines": {"type":"integer","unit":"count","value":2},
+          "inside-probe": {"type":"vec2","unit":"physical-pixel","value":[4.5,8.5]},
+          "hole-probe": {"type":"vec2","unit":"physical-pixel","value":[8.5,8.5]},
+          "outside-probe": {"type":"vec2","unit":"physical-pixel","value":[1.5,8.5]},
+          "operations": {"type":"strings","unit":"none","value":["clear-transparent","write-mask-stencil","resolve-overlap-union","apply-ink-once","completed-readback"]}
+        },
+        "assertions": [
+          {"observed":"draw-count","expected":{"type":"integer","unit":"count","value":1},"oracle":"contracts"},
+          {"observed":"inside-rgba","expected":{"type":"bytes","unit":"8bit-channel","value":[128,0,0,128]},"oracle":"pixels"},
+          {"observed":"hole-rgba","expected":{"type":"bytes","unit":"8bit-channel","value":[0,0,0,0]},"oracle":"pixels"},
+          {"observed":"outside-rgba","expected":{"type":"bytes","unit":"8bit-channel","value":[0,0,0,0]},"oracle":"pixels"}
+        ]
+      },
+      "empty": {
+        "inputs": {
+          "size": {"type":"integers","unit":"physical-pixel","value":[16,16]},
+          "operations": {"type":"strings","unit":"none","value":["clear-transparent","empty-mask","empty-ink"]}
+        },
+        "assertions": [
+          {"observed":"draw-count","expected":{"type":"integer","unit":"count","value":0},"oracle":"contracts"},
+          {"observed":"target-ready","expected":{"type":"boolean","unit":"none","value":true},"oracle":"contracts"}
+        ]
+      },
+      "limit": {
+        "inputs": {
+          "max-mask-vertices": {"type":"integer","unit":"count","value":1048576},
+          "requested-mask-triangles": {"type":"integer","unit":"count","value":349526}
+        },
+        "assertions": [
+          {"observed":"diagnostic","expected":{"type":"text","unit":"none","value":"vertex-limit"},"oracle":"contracts"},
+          {"observed":"accepted-output-count","expected":{"type":"integer","unit":"count","value":0},"oracle":"contracts"}
+        ]
+      }
+    },
     "cli-python-disabled": {
       "ordinary": {
         "inputs": {"language":{"type":"text","unit":"none","value":"python"},"script":{"type":"text","unit":"none","value":"pass\n"}},

@@ -1,6 +1,7 @@
 #include "pathframe.h"
 #include "pathgradient.h"
 #include "pathfill.h"
+#include "pathhatchtile.h"
 #include "pathstroke.h"
 #include <algorithm>
 #include <cmath>
@@ -57,15 +58,18 @@ Vertex pack(const Frame& frame, Point point, const std::array<double,4>& rgba,
 }
 
 void publish(Frame& frame, const std::vector<Vertex>& vertices,
-             Coverage coverage, ColorEncoding encoding) {
+             Coverage coverage, ColorEncoding encoding, std::size_t maskCount = 0) {
     check(vertices.size() <= MaxFrameElements - frame.vertices.size(), "vertex-limit");
-    if (vertices.empty()) return;
+    check(maskCount <= vertices.size() && maskCount % 3 == 0 &&
+          (vertices.size() - maskCount) % 3 == 0, "invalid-hatch-mask");
+    if (vertices.empty() || maskCount == vertices.size()) return;
     if (frame.draws.size() == frame.draws.capacity())
         frame.draws.reserve(std::min(MaxFrameElements, std::max<std::size_t>(1, frame.draws.size() * 2)));
 
     const auto first = frame.vertices.size();
     frame.vertices.insert(frame.vertices.end(), vertices.begin(), vertices.end());
-    frame.draws.push_back({first, vertices.size(), false, coverage, encoding});
+    frame.draws.push_back({first + maskCount, vertices.size() - maskCount, false, coverage, encoding,
+                           {maskCount ? first : 0, maskCount}});
 }
 
 void appendSolid(Frame& frame, const std::vector<std::array<Point,3>>& triangles,
@@ -100,6 +104,33 @@ void appendGradient(Frame& frame, const PreparedGradientFill& prepared) {
             vertices.push_back(pack(frame, vertex.point, vertex.rgba, bound, ColorEncoding::Straight));
     publish(frame, vertices, Coverage::PartitionedUnion, ColorEncoding::Straight);
 }
+
+void appendHatch(Frame& frame, const PreparedTiledHatch& hatch) {
+    const auto& mask = hatch.mask;
+    const auto& ink = hatch.ink;
+    const double bound = std::nextafter(std::max({hatch.positionBound, mask.positionBound,
+        ink.positionBound}), std::numeric_limits<double>::infinity());
+    validatePaint(mask.state, bound);
+    validatePaint(ink.state, bound);
+    check(ink.coverage == StrokeCoverage::UnionBeforeOver, "invalid-stroke-coverage");
+    check(mask.triangles.size() <= MaxFrameElements / 3 &&
+          ink.triangles.size() <= MaxFrameElements / 3 - mask.triangles.size(), "vertex-limit");
+    const std::size_t maskCount = mask.triangles.size() * 3, inkCount = ink.triangles.size() * 3;
+    if (!maskCount || !inkCount) return;
+    validateAppendTarget(frame, mask.state);
+    validateAppendTarget(frame, ink.state);
+
+    std::vector<Vertex> vertices;
+    vertices.reserve(maskCount + inkCount);
+    const std::array<double, 4> transparent{};
+    for (const auto& triangle : mask.triangles)
+        for (const auto& point : triangle)
+            vertices.push_back(pack(frame, point, transparent, bound, ColorEncoding::Premultiplied));
+    for (const auto& triangle : ink.triangles)
+        for (const auto& point : triangle)
+            vertices.push_back(pack(frame, point, ink.state.rgba, bound, ColorEncoding::Premultiplied));
+    publish(frame, vertices, Coverage::Union, ColorEncoding::Premultiplied, maskCount);
+}
 }
 
 PreparedFrameBuilder::PreparedFrameBuilder(int width, int height, std::array<float,4> clear) {
@@ -120,6 +151,10 @@ void PreparedFrameBuilder::append(const PreparedFill& fill) {
 
 void PreparedFrameBuilder::append(const PreparedGradientFill& fill) {
     appendGradient(frame_, fill);
+}
+
+void PreparedFrameBuilder::append(const PreparedTiledHatch& hatch) {
+    appendHatch(frame_, hatch);
 }
 
 Frame PreparedFrameBuilder::finish() && {

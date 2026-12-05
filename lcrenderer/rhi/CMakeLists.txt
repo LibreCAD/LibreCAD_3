@@ -78,7 +78,8 @@ if(WITH_RENDERER_TESTS)
         lcviewernoqt/painters/pathtransform.h lcviewernoqt/painters/pathcommand.h
         lcviewernoqt/painters/pathrecordinglimits.h
         lcviewernoqt/painters/pathrecorder.h lcviewernoqt/painters/pathpoint.h
-        lcviewernoqt/painters/renderlimits.h lcviewernoqt/painters/pathstroke.cpp lcrenderer/rhi/CMakeLists.txt
+        lcviewernoqt/painters/renderlimits.h lcviewernoqt/painters/pathstroke.cpp
+        lcviewernoqt/painters/pathhatchtile.h lcviewernoqt/painters/hatchtiler.cpp lcrenderer/rhi/CMakeLists.txt
         lcrenderer/rhi/renderer.cpp lcrenderer/rhi/renderer.h lcrenderer/rhi/executor.cpp lcrenderer/rhi/executor_p.h
         lcrenderer/rhi/shader.cpp lcrenderer/rhi/shader_p.h lcrenderer/rhi/device_p.h
         lcrenderer/rhi/shaders/triangles.vert lcrenderer/rhi/shaders/triangles.frag

@@ -91,6 +91,24 @@ TEST(RenderFrameTest, PartitionedUnionAcceptsBoundedStraightGradientColors) {
     f.draws[0].coverage=Coverage::Union;
     EXPECT_THROW(validateFrame(f),std::invalid_argument);
 }
+TEST(RenderFrameTest, MaskedUnionOwnsASeparateTriangleRange) {
+    auto f = triangle();
+    f.vertices.insert(f.vertices.end(), {{1,1,0,0,0,0}, {9,1,0,0,0,0}, {1,9,0,0,0,0}});
+    f.draws = {{0,3,false,Coverage::Union,ColorEncoding::Premultiplied,{3,3}}};
+    EXPECT_NO_THROW(validateFrame(f));
+    auto invalid = [&](DrawRange draw) {
+        auto candidate = f; candidate.draws[0] = draw;
+        EXPECT_THROW(validateFrame(candidate), std::invalid_argument);
+        EXPECT_NO_THROW(validateFrame(f));
+    };
+    invalid({0,3,false,Coverage::Triangles,ColorEncoding::Premultiplied,{3,3}});
+    invalid({0,3,false,Coverage::Union,ColorEncoding::Straight,{3,3}});
+    invalid({0,3,false,Coverage::Union,ColorEncoding::Premultiplied,{5,3}});
+    invalid({0,3,false,Coverage::Union,ColorEncoding::Premultiplied,{3,2}});
+    invalid({0,3,false,Coverage::Union,ColorEncoding::Premultiplied,{3,0}});
+    invalid({0,3,true,Coverage::Union,ColorEncoding::Premultiplied,{3,3}});
+    invalid({0,3,false,Coverage::Union,ColorEncoding::Premultiplied,{0,3}});
+}
 TEST(RenderFrameTest, InvalidOrderedRangesFailWithoutMutationAndRecover) {
     auto f = triangle(); f.draws = {{0,3,false,Coverage::Triangles}};
     const auto invalid = [&](DrawRange draw) {

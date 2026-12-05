@@ -35,9 +35,19 @@ void validateFrame(const Frame& f) {
              draw.coverage != Coverage::PartitionedUnion) ||
             (draw.colorEncoding != ColorEncoding::Premultiplied && draw.colorEncoding != ColorEncoding::Straight) ||
             draw.count == 0 || draw.count % 3 != 0 || draw.first > size || draw.count > size - draw.first ||
-            draw.count > MaxFrameElements - referenced)
+            draw.count > MaxFrameElements - referenced ||
+            (draw.hasStencilMask() && (draw.indexed || draw.coverage != Coverage::Union ||
+             draw.stencilMask.count % 3 != 0 ||
+             draw.colorEncoding != ColorEncoding::Premultiplied ||
+             draw.stencilMask.first > f.vertices.size() ||
+             draw.stencilMask.count > f.vertices.size() - draw.stencilMask.first ||
+             draw.stencilMask.count > MaxFrameElements - referenced - draw.count ||
+             (draw.stencilMask.first < draw.first + draw.count &&
+              draw.first < draw.stencilMask.first + draw.stencilMask.count))) ||
+            (!draw.hasStencilMask() && draw.stencilMask.first))
             throw std::invalid_argument("Invalid frame draw range or resource limit");
         referenced += draw.count;
+        referenced += draw.stencilMask.count;
         const Vertex& first = f.vertices[draw.indexed ? f.indices[draw.first] : draw.first];
         for (std::size_t i = 0; i < draw.count; ++i) {
             const auto& v = f.vertices[draw.indexed ? f.indices[draw.first + i] : draw.first + i];

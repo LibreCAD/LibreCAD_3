@@ -5,6 +5,7 @@
 #include "painters/pathrecorder.h"
 #include "painters/pathfill.h"
 #include "painters/pathgradient.h"
+#include "painters/pathhatchtile.h"
 #include "painters/pathstroke.h"
 #include "painters/pathframe.h"
 #include <QFile>
@@ -76,15 +77,16 @@ QJsonObject checkedContracts(const QByteArray& bytes) {
     const auto root = document.object();
     check(root.value("schema_version").toInt() == 1 && root.value("evidence_kind") == "renderer-contract-inputs" &&
           root.value("datasets").isObject(), "Invalid R1 contract header");
-    const auto dataset = root.value("datasets").toObject().value("rhi-build-options");
-    check(dataset.isObject(), "Missing R1 RHI dataset");
-    return dataset.toObject();
+    const auto datasets = root.value("datasets").toObject();
+    check(datasets.value("rhi-build-options").isObject(), "Missing R1 RHI dataset");
+    return datasets;
 }
-QJsonObject contracts() {
+QJsonObject contractDataset(const char* name) {
     const auto overridePath = qgetenv("LC_RENDERER_CONTRACT_PATH");
     return checkedContracts(contractBytes(overridePath.isEmpty() ? QString::fromUtf8(LC_RENDERER_CONTRACT_PATH)
-                                                                 : QString::fromUtf8(overridePath)));
+                                                                 : QString::fromUtf8(overridePath))).value(name).toObject();
 }
+QJsonObject contracts() { return contractDataset("rhi-build-options"); }
 QJsonValue typed(const QJsonValue& value, const char* type, const char* unit) {
     check(value.isObject(), "Missing typed R1 value");
     const auto object = value.toObject();
@@ -100,7 +102,9 @@ int integer(const QJsonValue& value, int minimum = 0, int maximum = lc::viewer::
 }
 class ContractCase {
 public:
-    ContractCase(const QJsonObject& dataset, const char* variant) : body(dataset.value(variant).toObject()), name(variant) {
+    ContractCase(const QJsonObject& dataset, const char* variant,
+                 const char* datasetName = "rhi-build-options")
+        : body(dataset.value(variant).toObject()), name(variant), data(datasetName) {
         check(body.value("inputs").isObject() && body.value("assertions").isArray(), "Invalid R1 case");
     }
     void keys(QStringList expected) const {
@@ -164,12 +168,12 @@ public:
         return integer(input("texture-limit", "integer", "physical-pixel"), 1);
     }
     void record(QJsonObject observations) const {
-        ::testing::Test::RecordProperty("rhi_case", "rhi-build-options." + name);
+        ::testing::Test::RecordProperty("rhi_case", data + "." + name);
         ::testing::Test::RecordProperty("rhi_observations", QJsonDocument(observations).toJson(QJsonDocument::Compact).toStdString());
     }
 private:
     QJsonObject body;
-    std::string name;
+    std::string name, data;
 };
 QJsonArray bytes(const Snapshot& snapshot) {
     QJsonArray result;
@@ -450,6 +454,103 @@ TEST_F(RenderBuildTest, GradientFillUsesStraightAlphaInterpolation) {
     ASSERT_EQ(1u,result.drawCount);
     pixel(result,4,4,{{52,0,20,72}});
     pixel(result,8,4,{{64,0,72,136}});
+}
+TEST_F(RenderBuildTest, HatchMaskClipsAndResolvesCoverage) {
+    using namespace lc::viewer::render;
+    const ContractCase c(contractDataset("rhi-hatch-mask"), "ordinary", "rhi-hatch-mask");
+    c.keys({"size", "outer", "hole", "line", "line-width", "rgba", "duplicate-lines",
+            "inside-probe", "hole-probe", "outside-probe", "operations"});
+    check(c.input("operations", "strings", "none").toArray() == QJsonArray({
+              "clear-transparent", "write-mask-stencil", "resolve-overlap-union", "apply-ink-once", "completed-readback"}),
+          "Unsupported hatch-mask operation sequence");
+    const auto size = c.input("size", "integers", "physical-pixel").toArray();
+    check(size.size() == 2, "Invalid hatch-mask size");
+    auto point = [&](const char* key) {
+        const auto xy = c.input(key, "vec2", "physical-pixel").toArray();
+        check(xy.size() == 2, "Invalid hatch-mask point");
+        return Point{xy[0].toDouble(), xy[1].toDouble()};
+    };
+    auto corners = [&](const char* key) {
+        const auto values = c.input(key, "points2", "physical-pixel").toArray();
+        check(values.size() == 2, "Invalid hatch-mask rectangle");
+        return std::array<Point, 2>{{{values[0].toArray()[0].toDouble(), values[0].toArray()[1].toDouble()},
+                                     {values[1].toArray()[0].toDouble(), values[1].toArray()[1].toDouble()}}};
+    };
+    const int width = integer(size[0]), height = integer(size[1]);
+    const auto outer = corners("outer"), hole = corners("hole"), line = corners("line");
+    const auto rgba = c.input("rgba", "bytes", "8bit-channel").toArray();
+    check(rgba.size() == 4, "Invalid hatch-mask color");
+    PathRecorder maskRecorder; maskRecorder.antialias(false);
+    maskRecorder.rectangle(outer[0], outer[1].x - outer[0].x, outer[1].y - outer[0].y);
+    maskRecorder.rectangle(hole[0], hole[1].x - hole[0].x, hole[1].y - hole[0].y);
+    maskRecorder.fill();
+    const auto mask = prepareFill(maskRecorder.commands().at(0), FillRule::EvenOdd);
+    PathRecorder inkRecorder; inkRecorder.antialias(false);
+    inkRecorder.source(rgba[0].toDouble() / 255, rgba[1].toDouble() / 255,
+                       rgba[2].toDouble() / 255, rgba[3].toDouble() / 255);
+    inkRecorder.lineWidth(c.input("line-width", "number", "physical-pixel").toDouble());
+    for (int i = 0; i < integer(c.input("duplicate-lines", "integer", "count")); ++i) {
+        inkRecorder.moveTo(line[0]); inkRecorder.lineTo(line[1]);
+    }
+    inkRecorder.stroke();
+    PreparedTiledHatch hatch;
+    hatch.mask = mask; hatch.ink = prepareStroke(inkRecorder.commands().at(0));
+    hatch.positionBound = mask.positionBound + hatch.ink.positionBound;
+    PreparedFrameBuilder builder(width, height, {{0,0,0,0}});
+    builder.append(hatch);
+    const auto frame = std::move(builder).finish();
+    ASSERT_EQ(1u, frame.draws.size());
+    ASSERT_TRUE(frame.draws[0].hasStencilMask());
+    const auto result = renderer->render(frame);
+    EXPECT_EQ(integer(c.expected("draw-count", "integer", "count")), int(result.drawCount));
+    const auto readPixel = [&](const char* key) {
+        const Point p = point(key);
+        const auto offset = (std::size_t(p.y) * result.width + std::size_t(p.x)) * 4;
+        check(offset + 4 <= result.rgba.size(), "Hatch-mask probe is outside the snapshot");
+        return QJsonArray{int(result.rgba[offset]), int(result.rgba[offset+1]),
+                          int(result.rgba[offset+2]), int(result.rgba[offset+3])};
+    };
+    EXPECT_EQ(c.expected("inside-rgba", "bytes", "8bit-channel").toArray(), readPixel("inside-probe"));
+    EXPECT_EQ(c.expected("hole-rgba", "bytes", "8bit-channel").toArray(), readPixel("hole-probe"));
+    EXPECT_EQ(c.expected("outside-rgba", "bytes", "8bit-channel").toArray(), readPixel("outside-probe"));
+    c.record({{"draw-count", int(result.drawCount)}, {"inside-rgba", readPixel("inside-probe")},
+              {"hole-rgba", readPixel("hole-probe")}, {"outside-rgba", readPixel("outside-probe")} });
+}
+TEST_F(RenderBuildTest, HatchMaskEmptyIsNoOp) {
+    using namespace lc::viewer::render;
+    const ContractCase c(contractDataset("rhi-hatch-mask"), "empty", "rhi-hatch-mask");
+    c.keys({"size", "operations"});
+    check(c.input("operations", "strings", "none").toArray() == QJsonArray({"clear-transparent", "empty-mask", "empty-ink"}),
+          "Unsupported empty hatch-mask operation sequence");
+    const auto size = c.input("size", "integers", "physical-pixel").toArray();
+    check(size.size() == 2, "Invalid empty hatch-mask size");
+    PreparedFrameBuilder builder(integer(size[0]), integer(size[1]), {{0,0,0,0}});
+    builder.append(PreparedTiledHatch{});
+    const auto result = renderer->render(std::move(builder).finish());
+    EXPECT_EQ(integer(c.expected("draw-count", "integer", "count")), int(result.drawCount));
+    EXPECT_EQ(c.expected("target-ready", "boolean", "none").toBool(), result.targetReady);
+    c.record({{"draw-count", int(result.drawCount)}, {"target-ready", result.targetReady}});
+}
+TEST(RenderFrameContractTest, HatchMaskLimitFailsAtomically) {
+    using namespace lc::viewer::render;
+    const ContractCase c(contractDataset("rhi-hatch-mask"), "limit", "rhi-hatch-mask");
+    c.keys({"max-mask-vertices", "requested-mask-triangles"});
+    check(integer(c.input("max-mask-vertices", "integer", "count"), 0, int(MaxFrameElements)) == int(MaxFrameElements),
+          "Changed hatch-mask vertex budget");
+    PreparedTiledHatch hatch;
+    hatch.ink.state.antialias = false;
+    hatch.mask.triangles.resize(std::size_t(integer(
+        c.input("requested-mask-triangles", "integer", "count"), 0, int(MaxFrameElements))));
+    PreparedFrameBuilder builder(1,1,{{0,0,0,0}});
+    std::string diagnostic;
+    try { builder.append(hatch); }
+    catch (const std::invalid_argument& error) { diagnostic = error.what(); }
+    EXPECT_EQ(c.expected("diagnostic", "text", "none").toString().toStdString(), diagnostic);
+    const auto frame = std::move(builder).finish();
+    EXPECT_TRUE(frame.vertices.empty()); EXPECT_TRUE(frame.draws.empty());
+    EXPECT_EQ(integer(c.expected("accepted-output-count", "integer", "count")), int(frame.vertices.size()));
+    c.record({{"diagnostic", QString::fromStdString(diagnostic)},
+              {"accepted-output-count", int(frame.vertices.size())}});
 }
 TEST_F(RenderBuildTest, OrderedCoverageAllowsMixedIndexedAndNonIndexedRanges) {
     Frame f; f.width = f.height = 16; f.clear = {{0, 0, 0, 0}};

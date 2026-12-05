@@ -23,7 +23,7 @@ private:
     QRhiRenderPassDescriptor* pass = nullptr;
     std::unique_ptr<QRhiBuffer> vertices, indices, uniforms;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
-    std::unique_ptr<QRhiGraphicsPipeline> pipeline, unionPipeline, straightPipeline,
-        unionStraightPipeline, clearStencil;
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline, unionPipeline, maskedUnionPipeline,
+        straightPipeline, unionStraightPipeline, maskPipeline, clearStencil;
 };
 }}}

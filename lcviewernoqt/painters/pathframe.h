@@ -5,6 +5,7 @@ namespace lc { namespace viewer { namespace render {
 struct PreparedStroke;
 struct PreparedFill;
 struct PreparedGradientFill;
+struct PreparedTiledHatch;
 
 // Builds ordered fills/strokes as one coverage domain per command. Unsupported
 // antialiasing fails rather than being silently discarded.
@@ -15,6 +16,7 @@ public:
     void append(const PreparedStroke& stroke);
     void append(const PreparedFill& fill);
     void append(const PreparedGradientFill& fill);
+    void append(const PreparedTiledHatch& hatch);
     Frame finish() &&;
 private:
     Frame frame_;
