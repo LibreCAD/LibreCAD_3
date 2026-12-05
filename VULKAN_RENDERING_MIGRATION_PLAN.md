@@ -61,18 +61,18 @@ macOS skips. The
 exact local source/offscreen runner refuses this host because its translation
 state is unknown, and a direct Metal pixel-suite attempt reports no `MTLDevice`;
 there is no qualified local Metal rendering result. The previous exact-head
-source run `47494178264` passed all 67 jobs on `26c04d90d7e047409839a9b746ae635d8e146a67`
-and does not validate this refactor. A fresh exact-SHA five-platform source run
-is required after publication; its verified Intel and ARM virtual-Metal routes
-are source CI only.
+source run `47494178264` on `26c04d90d7e047409839a9b746ae635d8e146a67` is
+historical. Fresh exact-head run `47511097136` passed all 67 jobs on
+`d0ec8a4a225c4bfc3d4bc6c777e1dcbee464abaf`, including Linux x64/ARM64, macOS
+x64/ARM64, Windows x64 and Intel RHI/Python profiles. Verified virtual-Metal
+routes are source-CI evidence only; they do not establish hardware, widget,
+application, or phase acceptance.
 
-Next: run the full plan/path/lint checks, publish to the already-authorized
-`dxli/LibreCAD_3:codex/r1-platform-ci` branch and validate the new head on all
-five supported platforms. R2.4 antialiasing, hatch-mask intersection,
-application/widget/cache integration and cross-device error certification stay
-open, as do R0, D1–D6, physical hardware, package, release and retirement gates.
-Legacy remains default; upstream reconciliation remains separate. These local
-checks and the previous source cohort do not accept a migration phase.
+Next: continue R2.4 antialiasing, hatch-mask intersection,
+application/widget/cache integration and cross-device error certification.
+R0, D1–D6, physical hardware, package, release and retirement gates remain open.
+Legacy remains default; upstream reconciliation remains separate. Local checks
+and source-CI results do not accept a migration phase.
 
 ### Prior full-plan implementation checkpoint — 2026-12-03
 
@@ -4274,7 +4274,7 @@ the moving documentation is not a version-14 provider pin.
 
 | Date | State | Scope and next action |
 |---|---|---|
-| 2026-12-05 | Isolate QRhi execution and shader validation behind private modules | Keep the Qt-free `OffscreenRenderer` API unchanged while separating host lifecycle, command execution and shader validation; centralize the executor's coverage count. macOS ARM64 Qt 6.12.0 configures and builds `lcrenderertest`; factory/frame/shader tests pass 8/8 and the full script suite runs 916 tests, with 904 passes and 12 expected macOS skips. The local R1 runner rejects unknown translated-host state, and the direct Metal rendering suite has no `MTLDevice`, so neither is rendering acceptance. Previous head `26c04d90d7e047409839a9b746ae635d8e146a67` run `47494178264` passed 67 jobs but is stale for these inputs. Publish and run fresh all-five-platform source CI; preserve legacy default, unchanged assertions/timeouts, open acceptance gates and separate upstream reconciliation. |
+| 2026-12-05 | Isolate QRhi execution and shader validation behind private modules | Keep the Qt-free `OffscreenRenderer` API unchanged while separating host lifecycle, command execution and shader validation; centralize the executor's coverage count. macOS ARM64 Qt 6.12.0 configures and builds `lcrenderertest`; factory/frame/shader tests pass 8/8 and the full script suite runs 916 tests, with 904 passes and 12 expected macOS skips. The local R1 runner rejects unknown translated-host state, and direct Metal rendering has no `MTLDevice`, so local pixel acceptance is not claimed. Exact-head run `47511097136` passed all 67 jobs on `d0ec8a4a225c4bfc3d4bc6c777e1dcbee464abaf`, including five-platform source profiles and Intel RHI/Python profiles; virtual Metal remains source-CI evidence only. Assertions/timeouts are unchanged; legacy stays default, gates remain open, and upstream reconciliation stays separate. |
 |---|---|---|
 | 2026-12-04 | Retune the Intel Mac UI source build without changing its command cap | Fresh run `47437268850` passed 54 jobs before the MAC-X64 UI/tests-ON profile timed out at its unchanged 300-second cap, with 132/151 objects built and no compiler error. Increase only that combined widget/test/header-check build's parallel workers from 12 to 16; keep all targets, checks, assertions, per-command caps and the 1,200-second host-profile budget unchanged. The focused host-source suite passes 160/160. Commit and start a fresh exact-SHA five-platform cohort; inspect and fix any further failures. Legacy remains default, acceptance gates remain open, and upstream reconciliation stays separate. |
 | 2026-12-05 | Split Intel Mac UI and test compilation under unchanged caps | Run `47447313777` showed the MAC-X64 UI/tests-ON combined widget/test/header-check command reached 130/151 objects before its 300-second cap, with no compiler error. Run `47489042466` confirmed the combined `both` profile still timed out at 119/151 with 20 workers; the increase did not help. Build `lcui_widgets_objects` and the unchanged `lcunittest` plus CPU-header-check targets in separate commands at 16 workers each, retaining the 300-second command cap, 1,200-second profile budget, all tests and assertions. The isolated MAC-X64 core library profiles completed with their artifacts, and the failed combined profile also retained its artifact. Validate locally and rerun the exact five-platform matrix; keep legacy default, acceptance gates open, and upstream reconciliation separate. |
