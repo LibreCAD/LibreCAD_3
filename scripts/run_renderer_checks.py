@@ -1314,6 +1314,7 @@ def build_host_source(args):
     host_names=(['librecad']+(['lcui'] if tests else []) if ui else [])+(['luacmdinterface'] if cli else [])
     test_names=['lcunittest','lcviewer_cpu_headercheck'] if tests else []
     overlap_tests=ui and tests and args.platform.startswith('MAC-')
+    split_intel_tests=overlap_tests and args.platform=='MAC-X64'
     # Each independent library retains the command cap; combined cold Python
     # and Lua compilation must not exhaust it before either target finishes.
     # All stages still share the original total profile deadline.
@@ -1323,13 +1324,14 @@ def build_host_source(args):
     # profile budget; other platforms retain separate command-capped stages.
     for label,names in (('ui-bindings',['lcui_bindings_objects'] if ui else []),
             ('ui-objects',['lcui_objects'] if ui else []),
-            ('ui-widgets',(['lcui_widgets_objects'] if ui else [])+(test_names if overlap_tests else [])),
+            ('ui-widgets',(['lcui_widgets_objects'] if ui else [])+
+                (test_names if overlap_tests and not split_intel_tests else [])),
             ('hosts',host_names),
-            ('tests',test_names if not overlap_tests else [])):
+            ('tests',test_names if not overlap_tests or split_intel_tests else [])):
         if names:
-            # Intel Mac widget and test objects need extra workers to fit one command cap.
-            workers=('20' if args.platform=='MAC-X64' else '6') \
-                if overlap_tests and label=='ui-widgets' else host_workers
+            # Intel Mac widget and test objects need separate capped builds.
+            workers=('16' if args.platform=='MAC-X64' else '6') \
+                if overlap_tests and label in ('ui-widgets','tests') else host_workers
             step([cmake,'--build',str(build),'--config','Release','--target',*names,'--parallel',workers],label)
     if install:
         # This C archive is installed by TinySpline but is not a CLI link
