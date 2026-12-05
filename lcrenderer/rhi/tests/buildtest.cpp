@@ -103,8 +103,8 @@ int integer(const QJsonValue& value, int minimum = 0, int maximum = lc::viewer::
 class ContractCase {
 public:
     ContractCase(const QJsonObject& dataset, const char* variant,
-                 const char* datasetName = "rhi-build-options")
-        : body(dataset.value(variant).toObject()), name(variant), data(datasetName) {
+                 const char* caseId = "rhi-build-options")
+        : body(dataset.value(variant).toObject()), name(variant), id(caseId) {
         check(body.value("inputs").isObject() && body.value("assertions").isArray(), "Invalid R1 case");
     }
     void keys(QStringList expected) const {
@@ -168,12 +168,12 @@ public:
         return integer(input("texture-limit", "integer", "physical-pixel"), 1);
     }
     void record(QJsonObject observations) const {
-        ::testing::Test::RecordProperty("rhi_case", data + "." + name);
+        ::testing::Test::RecordProperty("rhi_case", id + "." + name);
         ::testing::Test::RecordProperty("rhi_observations", QJsonDocument(observations).toJson(QJsonDocument::Compact).toStdString());
     }
 private:
     QJsonObject body;
-    std::string name, data;
+    std::string name, id;
 };
 QJsonArray bytes(const Snapshot& snapshot) {
     QJsonArray result;
@@ -457,7 +457,7 @@ TEST_F(RenderBuildTest, GradientFillUsesStraightAlphaInterpolation) {
 }
 TEST_F(RenderBuildTest, HatchMaskClipsAndResolvesCoverage) {
     using namespace lc::viewer::render;
-    const ContractCase c(contractDataset("rhi-hatch-mask"), "ordinary", "rhi-hatch-mask");
+    const ContractCase c(contractDataset("rhi-hatch-mask"), "ordinary", "hatch-mask");
     c.keys({"size", "outer", "hole", "line", "line-width", "rgba", "duplicate-lines",
             "inside-probe", "hole-probe", "outside-probe", "operations"});
     check(c.input("operations", "strings", "none").toArray() == QJsonArray({
@@ -518,7 +518,7 @@ TEST_F(RenderBuildTest, HatchMaskClipsAndResolvesCoverage) {
 }
 TEST_F(RenderBuildTest, HatchMaskEmptyIsNoOp) {
     using namespace lc::viewer::render;
-    const ContractCase c(contractDataset("rhi-hatch-mask"), "empty", "rhi-hatch-mask");
+    const ContractCase c(contractDataset("rhi-hatch-mask"), "empty", "hatch-mask");
     c.keys({"size", "operations"});
     check(c.input("operations", "strings", "none").toArray() == QJsonArray({"clear-transparent", "empty-mask", "empty-ink"}),
           "Unsupported empty hatch-mask operation sequence");
@@ -533,7 +533,7 @@ TEST_F(RenderBuildTest, HatchMaskEmptyIsNoOp) {
 }
 TEST(RenderFrameContractTest, HatchMaskLimitFailsAtomically) {
     using namespace lc::viewer::render;
-    const ContractCase c(contractDataset("rhi-hatch-mask"), "limit", "rhi-hatch-mask");
+    const ContractCase c(contractDataset("rhi-hatch-mask"), "limit", "hatch-mask");
     c.keys({"max-mask-vertices", "requested-mask-triangles"});
     check(integer(c.input("max-mask-vertices", "integer", "count"), 0, int(MaxFrameElements)) == int(MaxFrameElements),
           "Changed hatch-mask vertex budget");
