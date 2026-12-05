@@ -35,7 +35,7 @@ endif()
 
 # Static by design: the resource initializer is referenced explicitly so shader
 # objects survive archive extraction and linker dead stripping.
-add_library(lcrenderer_rhi STATIC renderer.cpp)
+add_library(lcrenderer_rhi STATIC renderer.cpp executor.cpp shader.cpp)
 set_target_properties(lcrenderer_rhi PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_features(lcrenderer_rhi PRIVATE cxx_std_17)
 target_include_directories(lcrenderer_rhi PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -79,7 +79,8 @@ if(WITH_RENDERER_TESTS)
         lcviewernoqt/painters/pathrecordinglimits.h
         lcviewernoqt/painters/pathrecorder.h lcviewernoqt/painters/pathpoint.h
         lcviewernoqt/painters/renderlimits.h lcviewernoqt/painters/pathstroke.cpp lcrenderer/rhi/CMakeLists.txt
-        lcrenderer/rhi/renderer.cpp lcrenderer/rhi/renderer.h lcrenderer/rhi/shader_p.h lcrenderer/rhi/device_p.h
+        lcrenderer/rhi/renderer.cpp lcrenderer/rhi/renderer.h lcrenderer/rhi/executor.cpp lcrenderer/rhi/executor_p.h
+        lcrenderer/rhi/shader.cpp lcrenderer/rhi/shader_p.h lcrenderer/rhi/device_p.h
         lcrenderer/rhi/shaders/triangles.vert lcrenderer/rhi/shaders/triangles.frag
         lcrenderer/rhi/shaders/triangles_straight.frag
         lcrenderer/rhi/tests/buildtest.cpp lcrenderer/rhi/tests/faults_p.h lcrenderer/rhi/tests/headercheck.cpp

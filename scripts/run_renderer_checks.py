@@ -219,7 +219,8 @@ RHI_SOURCE_SMOKE_IDS = frozenset({
     'RenderBuildTest.TerminalFailuresReleaseAndRecreate',
 })
 RHI_REQUIRED_INPUTS = frozenset({
-    'lcrenderer/rhi/renderer.cpp', 'lcrenderer/rhi/device_p.h',
+    'lcrenderer/rhi/renderer.cpp', 'lcrenderer/rhi/executor.cpp', 'lcrenderer/rhi/executor_p.h',
+    'lcrenderer/rhi/shader.cpp', 'lcrenderer/rhi/shader_p.h', 'lcrenderer/rhi/device_p.h',
     'lcrenderer/rhi/tests/buildtest.cpp', 'lcrenderer/rhi/tests/faults_p.h', 'lcrenderer/rhi/tests/provenance.h',
     'lcrenderer/rhi/shaders/triangles.vert', 'lcrenderer/rhi/shaders/triangles.frag',
     'lcrenderer/rhi/shaders/triangles_straight.frag', 'lcrenderer/rhi/CMakeLists.txt',
