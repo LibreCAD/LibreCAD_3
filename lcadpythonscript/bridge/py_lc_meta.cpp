@@ -152,6 +152,8 @@ void import_py_lc_meta_namespace(py::module_& m_meta) {
     py::classh<lc::meta::CustomEntityStorage, lc::meta::Block>(m_meta, "CustomEntityStorage")
         .def(py::init<std::string, std::string, lc::geo::Coordinate,
                       std::map<std::string, std::string>>())
+        .def(py::init<std::string, std::string, std::string, lc::geo::Coordinate,
+                      std::map<std::string, std::string>>())
         .def("entityName", &lc::meta::CustomEntityStorage::entityName)
         .def("param",      &lc::meta::CustomEntityStorage::param)
         .def("params",     &lc::meta::CustomEntityStorage::params)

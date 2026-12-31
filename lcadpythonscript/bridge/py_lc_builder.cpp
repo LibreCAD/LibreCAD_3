@@ -282,6 +282,7 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .def("removeVertex",         &lc::builder::LWPolylineBuilder::removeVertex)
         .def("getVertices",          &lc::builder::LWPolylineBuilder::getVertices)
         .def("setWidth",             &lc::builder::LWPolylineBuilder::setWidth)
+        .def("copy",                 &lc::builder::LWPolylineBuilder::copy)
         .def("build",                &lc::builder::LWPolylineBuilder::build);
 
     py::class_<lc::builder::InsertBuilder, lc::builder::CADEntityBuilder>(m_builder, "InsertBuilder")
@@ -460,6 +461,23 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .value("NoneDirection", lc::TextConst::None)
         .value("Backward", lc::TextConst::Backward)
         .value("UpsideDown", lc::TextConst::UpsideDown)
+        .export_values();
+    // Dimension.attachmentPoint / lineSpacingStyle return these enums. Without
+    // the binding, Python serialization cannot convert the return value.
+    py::enum_<lc::TextConst::AttachmentPoint>(textConst, "AttachmentPoint")
+        .value("Top_left", lc::TextConst::Top_left)
+        .value("Top_center", lc::TextConst::Top_center)
+        .value("Top_right", lc::TextConst::Top_right)
+        .value("Middle_left", lc::TextConst::Middle_left)
+        .value("Middle_center", lc::TextConst::Middle_center)
+        .value("Middle_right", lc::TextConst::Middle_right)
+        .value("Bottom_left", lc::TextConst::Bottom_left)
+        .value("Bottom_center", lc::TextConst::Bottom_center)
+        .value("Bottom_right", lc::TextConst::Bottom_right)
+        .export_values();
+    py::enum_<lc::TextConst::LineSpacingStyle>(textConst, "LineSpacingStyle")
+        .value("AtLeast", lc::TextConst::AtLeast)
+        .value("Exact", lc::TextConst::Exact)
         .export_values();
 }
 
