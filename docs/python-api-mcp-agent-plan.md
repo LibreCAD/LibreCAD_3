@@ -157,10 +157,10 @@ These reshape the design. Implementers should treat them as gates.
     Bound entities: Arc, Circle, Point, Ellipse, Line, LWPolyline,
     Spline, Text, MText, Image, Insert, CustomEntity,
     ScriptCustomEntity, DimAligned, DimAngular, DimDiametric,
-    DimLinear, DimRadial (`py_lc_entity.h:12-16`).
+    DimLinear, DimOrdinate, DimRadial (`py_lc_entity.h:12-16`).
     Bound builders that can reconstruct: Line, Arc, Circle, Ellipse,
     Point, Spline, LWPolyline, Text, MText, Insert,
-    CustomEntity, and the five dimension builders
+    CustomEntity, and the six dimension builders
     (`py_lc_builder.cpp`). **Image has no builder. Hatch is unbound
     in Python entirely.** DXF open can still place Image entities in a
     document; serialization must handle that as a read-only projection.
@@ -306,11 +306,12 @@ These close the v2 open questions with evidence from this tree.
    scope (no kernel reset API in the agent layer).
 4. **v1 entity create/round-trip set:** Line, Circle, Arc, Point,
    Ellipse, LWPolyline, Spline, Text, MText, DimAligned, DimAngular,
-   DimDiametric, DimLinear, DimRadial, Insert. CustomEntity serializes
-   `CustomEntityStorage` plugin name / entity name / params and
-   reconstructs only when the matching plugin callback is registered
-   in-process. Image is serialize-only. Hatch is reported unsupported
-   until bound.
+   DimDiametric, DimLinear, DimOrdinate, DimRadial, Insert.
+   CustomEntity serializes `CustomEntityStorage` plugin name / entity
+   name / params and reconstructs only when the matching plugin
+   callback is registered in-process. Image is serialize-only. Hatch
+   is reported unsupported until bound. Spline reconstruction must
+   succeed even when a spec omits `flags`.
 5. **Asyncio is not a v1 requirement.** MCP stdio is request/response.
    Sequential handling on the interpreter thread matches the GIL
    policy and document ownership. `asyncio` may be added later for

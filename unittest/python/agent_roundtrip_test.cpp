@@ -110,6 +110,15 @@ def dim_radial():
     b.setMiddleOfText(lc.geo.Coordinate(1.0, 1.0)); b.setLeader(0.5)
     return b.build()
 
+def dim_ordinate():
+    b = lc.builder.DimOrdinateBuilder(); b.setLayer(layer)
+    b.setDefinitionPoint(lc.geo.Coordinate(0.0, 2.0))
+    b.setFeaturePoint(lc.geo.Coordinate(3.0, 1.0))
+    b.setLeaderEndPoint(lc.geo.Coordinate(4.0, 2.0))
+    b.setMiddleOfText(lc.geo.Coordinate(4.0, 2.5))
+    b.setXType(True)
+    return b.build()
+
 block = lc.meta.Block('agent-block', lc.geo.Coordinate(0.0, 0.0))
 lc.operation.AddBlock.new(document, block).execute()
 
@@ -120,8 +129,14 @@ def insert_entity():
 
 makers = [line, circle, arc, point, ellipse, lwpolyline, spline, text, mtext,
           dim_aligned, dim_linear, dim_angular, dim_diametric, dim_radial,
-          insert_entity]
+          dim_ordinate, insert_entity]
 originals = [insert(maker()) for maker in makers]
+
+# Spline reconstruction must succeed even when a spec omits flags.
+spline_only = to_json(originals[6], document)
+spline_only.pop('flags', None)
+rebuilt_spline = from_json(spline_only, document, insert=False)
+assert rebuilt_spline is not None
 snap = snapshot(document)
 ids = [e.id() for e in originals]
 restore(snap, document)

@@ -30,12 +30,13 @@ CREATE_TYPES = (
     "DimAngular",
     "DimDiametric",
     "DimLinear",
+    "DimOrdinate",
     "DimRadial",
     "Insert",
     "CustomEntity",
 )
 
-READ_TYPES = CREATE_TYPES + ("Image", "DimOrdinate", "ScriptCustomEntity")
+READ_TYPES = CREATE_TYPES + ("Image", "ScriptCustomEntity")
 
 _TYPE_ORDER = (
     "ScriptCustomEntity",
@@ -430,8 +431,8 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             _apply_common(builder, spec, document)
             builder.setDegree(int(spec.get("degree", 3)))
             builder.setClosed(bool(spec.get("closed", False)))
-        if "flags" in spec:
-            builder.setFlags(_enum_arg(getattr(lc.geo.Spline, "splineflag", None), spec["flags"]))
+            if "flags" in spec:
+                builder.setFlags(_enum_arg(getattr(lc.geo.Spline, "splineflag", None), spec["flags"]))
             if "fitTolerance" in spec:
                 builder.setFitTolerance(float(spec["fitTolerance"]))
             if spec.get("controlPoints"):
@@ -525,6 +526,14 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             _apply_dimension(builder, spec)
             builder.setDefinitionPoint2(coord_from_json(spec["definitionPoint2"]))
             builder.setLeader(float(spec.get("leader", 0.0)))
+            return builder.build()
+        if type_name == "DimOrdinate":
+            builder = lc.builder.DimOrdinateBuilder()
+            _apply_common(builder, spec, document)
+            _apply_dimension(builder, spec)
+            builder.setFeaturePoint(coord_from_json(spec["featurePoint"]))
+            builder.setLeaderEndPoint(coord_from_json(spec["leaderEndPoint"]))
+            builder.setXType(bool(spec.get("xType", True)))
             return builder.build()
         if type_name == "Insert":
             builder = lc.builder.InsertBuilder()

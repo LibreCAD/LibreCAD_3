@@ -243,6 +243,20 @@ ENTITY_SCHEMAS = {
             "id": {"type": "integer"},
         },
     },
+    "DimOrdinate": {
+        "type": "object",
+        "required": ["type", "definitionPoint", "featurePoint", "leaderEndPoint"],
+        "properties": {
+            "type": {"const": "DimOrdinate"},
+            "definitionPoint": COORD_SCHEMA,
+            "featurePoint": COORD_SCHEMA,
+            "leaderEndPoint": COORD_SCHEMA,
+            "middleOfText": COORD_SCHEMA,
+            "xType": {"type": "boolean"},
+            "layer": {"type": "string"},
+            "id": {"type": "integer"},
+        },
+    },
     "Insert": {
         "type": "object",
         "required": ["type", "position", "displayBlock"],
