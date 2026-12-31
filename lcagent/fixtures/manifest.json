@@ -1,0 +1,29 @@
+{
+  "name": "lcagent",
+  "version": 1,
+  "requiredKeys": [
+    "name",
+    "version",
+    "protocolVersion",
+    "gates",
+    "entities",
+    "builders",
+    "tools",
+    "resources"
+  ],
+  "requiredGates": ["python", "persistence", "gui", "undo"],
+  "requiredTools": [
+    "manifest",
+    "query_entities",
+    "get_entity",
+    "create_entity",
+    "modify_entities",
+    "snapshot",
+    "restore",
+    "undo",
+    "redo",
+    "load_document",
+    "save_document",
+    "list_operations"
+  ]
+}

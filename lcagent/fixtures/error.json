@@ -1,0 +1,8 @@
+{
+  "code": "LcNotFoundError",
+  "type": "LcNotFoundError",
+  "message": "Entity not found",
+  "data": {
+    "id": 42
+  }
+}
