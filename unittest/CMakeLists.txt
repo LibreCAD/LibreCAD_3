@@ -139,6 +139,11 @@ if(WITH_PYTHONSCRIPT)
         python/demoscript_test.cpp
         python/parity_test.cpp             # Phase 2 slice 2.4 parity dump
         python/python_runtime_test.cpp     # isolated selected-provider startup
+        python/agent_smoke_test.cpp
+        python/agent_error_test.cpp
+        python/agent_roundtrip_test.cpp
+        python/agent_concurrency_test.cpp
+        python/agent_mcp_stdio_test.cpp
         scripting/scriptcallback_test.cpp  # Phase 4 slice 4.1
         scripting/scriptobject_test.cpp    # Phase 4 slice 4.1 follow-on
         scripting/eventbus_test.cpp        # Phase 4 slice 4.1 follow-on
@@ -174,6 +179,7 @@ if(WITH_PYTHONSCRIPT)
     add_compile_definitions(LCUILUA_SOURCE_DIR="${CMAKE_SOURCE_DIR}/lcUILua")
     add_compile_definitions(LCUI_SOURCE_DIR="${CMAKE_SOURCE_DIR}/lcUI")
     include_directories("${CMAKE_SOURCE_DIR}/lcadpythonscript")
+    include_directories("${CMAKE_CURRENT_SOURCE_DIR}/python")
     include_directories("${CMAKE_SOURCE_DIR}/lcadluascript")  # Phase 6 PR-6.1 — kaguya-fronted headers
     include_directories("${CMAKE_SOURCE_DIR}/third_party/kaguya/include")  # Phase 6 PR-6.1
     include_directories("${CMAKE_SOURCE_DIR}")   # for <lcscripting/...>
@@ -312,3 +318,10 @@ target_compile_options(lcunittest PRIVATE ${LIBDXFRW_KAGUYA_CSTDINT})
 target_compile_features(lcunittest PRIVATE cxx_std_17)
 target_link_libraries(lcunittest lckernel lcviewernoqt gtest ${EXTRA_LIBS}
     ${CMAKE_THREAD_LIBS_INIT} ${Boost_LIBRARIES} ${LUA_LIBRARIES})
+
+if(WITH_PYTHONSCRIPT AND TARGET lcagentd)
+    add_dependencies(lcunittest lcagent_build_tree lcagentd)
+    target_compile_definitions(lcunittest PRIVATE
+        LCAGENT_RUNTIME_DIR="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+        LCAGENTD_EXECUTABLE="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/lcagentd")
+endif()
