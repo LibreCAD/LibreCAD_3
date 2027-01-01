@@ -8,6 +8,7 @@ module does not implement GIL RAII.
 from __future__ import annotations
 
 import os
+import stat
 import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional
@@ -107,6 +108,50 @@ def unrestricted_paths() -> bool:
     return bool(_STATE.get("unrestricted"))
 
 
+def _inside_root(root_real: str, candidate: str) -> bool:
+    try:
+        return os.path.commonpath([root_real, candidate]) == root_real
+    except ValueError:
+        return False
+
+
+def _sandbox_candidate(path: str, root_real: str) -> str:
+    """Map a user path onto a root without following a final symlink."""
+    raw = os.path.abspath(path if os.path.isabs(path) else os.path.join(root_real, path))
+    parent = os.path.dirname(raw) or os.getcwd()
+    # macOS temp dirs are often /var -> /private/var. Realpath the parent so
+    # save targets that do not exist yet still compare against the real root.
+    parent_real = os.path.realpath(parent)
+    name = os.path.basename(raw)
+    return os.path.join(parent_real, name) if name else parent_real
+
+
+def _reject_sandbox_links(root_real: str, candidate: str) -> None:
+    """Refuse symlink hops and hard-linked files inside a sandbox root."""
+    relative = os.path.relpath(candidate, root_real)
+    if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+        raise LcPathDenied(
+            "Path is outside the configured --root sandbox",
+            data={"path": candidate, "roots": sandbox_roots()},
+        )
+    probe = root_real
+    parts = [] if relative in (os.curdir, "") else relative.split(os.sep)
+    for part in parts:
+        probe = os.path.join(probe, part)
+        if os.path.lexists(probe) and os.path.islink(probe):
+            raise LcPathDenied(
+                "Path uses a symlink inside the configured --root sandbox",
+                data={"path": probe, "roots": sandbox_roots()},
+            )
+    if os.path.lexists(candidate) and not os.path.islink(candidate):
+        info = os.lstat(candidate)
+        if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+            raise LcPathDenied(
+                "Path is a hard link inside the configured --root sandbox",
+                data={"path": candidate, "roots": sandbox_roots()},
+            )
+
+
 def resolve_sandboxed_path(path: str, must_exist: bool = False) -> str:
     """Resolve a load/save path against --root unless unrestricted."""
     if not path:
@@ -117,31 +162,25 @@ def resolve_sandboxed_path(path: str, must_exist: bool = False) -> str:
             raise LcNotFoundError("Path does not exist", data={"path": resolved})
         return resolved
 
-    def _sandbox_real(candidate_path: str) -> str:
-        # macOS temp dirs are often /var -> /private/var. Compare real paths,
-        # including for files that do not exist yet (save targets).
-        if os.path.exists(candidate_path):
-            return os.path.realpath(candidate_path)
-        parent = os.path.dirname(candidate_path) or os.getcwd()
-        return os.path.join(os.path.realpath(parent), os.path.basename(candidate_path))
-
-    resolved_real = _sandbox_real(resolved)
+    denied_link = None
     for root in sandbox_roots():
         root_real = os.path.realpath(root)
-        candidate = resolved_real
-        if not os.path.isabs(path):
-            candidate = _sandbox_real(os.path.join(root_real, path))
-        try:
-            common = os.path.commonpath([root_real, candidate])
-        except ValueError:
+        candidate = _sandbox_candidate(path, root_real)
+        if not _inside_root(root_real, candidate):
             continue
-        if common == root_real:
-            if must_exist and not os.path.exists(candidate):
-                raise LcNotFoundError("Path does not exist", data={"path": candidate})
-            return candidate
+        try:
+            _reject_sandbox_links(root_real, candidate)
+        except LcPathDenied as exc:
+            denied_link = exc
+            continue
+        if must_exist and not os.path.exists(candidate):
+            raise LcNotFoundError("Path does not exist", data={"path": candidate})
+        return candidate
+    if denied_link is not None:
+        raise denied_link
     raise LcPathDenied(
         "Path is outside the configured --root sandbox",
-        data={"path": resolved_real, "roots": sandbox_roots()},
+        data={"path": resolved, "roots": sandbox_roots()},
     )
 
 

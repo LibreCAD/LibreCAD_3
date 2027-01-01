@@ -77,6 +77,11 @@ std::string executableDirectory(const char* argv0) {
     const ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
     if (length > 0) {
         buffer[length] = '\0';
+        std::error_code ec;
+        const fs::path resolved = fs::weakly_canonical(buffer, ec);
+        if (!ec) {
+            return resolved.parent_path().string();
+        }
         return fs::path(buffer).parent_path().string();
     }
 #endif

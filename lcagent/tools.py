@@ -192,12 +192,13 @@ def tool_load_document(arguments: Optional[Dict[str, Any]] = None) -> Dict[str, 
             "Failed to open document",
             data={"path": path, "diagnostics": [d.code for d in result.diagnostics]},
         )
+    payload = snapshot(document)
     set_document(document)
     return {
         "path": path,
         "opened": True,
         "partial": bool(result.partial),
-        "snapshot": snapshot(document),
+        "snapshot": payload,
     }
 
 

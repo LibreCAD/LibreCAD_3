@@ -324,6 +324,8 @@ These close the v2 open questions with evidence from this tree.
    in-process JSON path.
 7. **Path policy (recommended default):** `lcagentd` takes
    `--root <dir>` (repeatable). Load/save paths must resolve inside a
+   root. Symlinks and hard-linked files inside the root are denied so a
+   save cannot follow a dangling link or overwrite an inode outside the
    root. Tests pass the temp directory. Unrestricted filesystem access
    is a non-default explicit flag, off in the documented client config.
 
@@ -413,7 +415,10 @@ tools check availability at runtime (`hasattr(lc, "persistence")`,
     storage-backed Insert and `manifest` says so.
   - Image: emit a read-only record (`type: "Image"`, name, size,
     insert point). `from_json` raises `LcUnsupportedEntity`.
-  - Hatch / unknown: `LcUnsupportedEntity` with the runtime type name.
+  - Hatch / unknown: snapshot as a read-only unsupported record.
+    `from_json` still raises `LcUnsupportedEntity`. Restore keeps an
+    existing unsupported entity by id and refuses a snapshot that would
+    require recreating one.
 - `lcagent/document.py`:
   - `DocumentView(doc)`: `list_entities()` via
     `entityContainer().asVector()`, `get_by_id` via
@@ -579,10 +584,10 @@ Replaces v2's asyncio worker-thread design.
 | Serializer drift | Read live `lc.*` accessors; round-trip tests per type |
 | Breaking immutable entities | Reconstruct via builders + `setID`; insert via `EntityBuilder` |
 | Calling GUI ops headless | v1 tool set excludes `run_operation`; GUI ops return `LcGuiNotAvailable` if added later |
-| Path escape via load/save | Default `--root` sandbox |
+| Path escape via load/save | Default `--root` sandbox; deny in-root symlinks and hard links |
 | Duplicate `lc` module registration | `lcpythonscript` stays SHARED; `lcagentd` links that target once |
 | Custom entity callbacks missing headless | Serialize storage; reconstruct callbacks only with a registered plugin |
-| Hatch/Image gaps | Manifest marks support; Image read-only; Hatch unsupported |
+| Hatch/Image gaps | Manifest marks support; Image and Hatch snapshot read-only; reconstruct stays unsupported |
 
 ## 8. Effort & sequencing
 
@@ -609,8 +614,8 @@ MCP server replace those assumptions.
       JSON-RPC only.
 - [ ] Every v1 creatable entity type round-trips JSON with geometry
       preserved; in-process ids preserved when `setID` is used.
-- [ ] Image serializes read-only; Hatch/`from_json(Image)` report
-      `LcUnsupportedEntity`.
+- [ ] Image and Hatch snapshot read-only; `from_json(Image)` and
+      reconstructing a missing Hatch report `LcUnsupportedEntity`.
 - [ ] `manifest()` is valid, gate-aware, and matches `tools/list`.
 - [ ] Mutating MCP calls are serialized; concurrency test is green.
 - [ ] Snapshot/restore is undo-able through the host-wired
@@ -618,6 +623,7 @@ MCP server replace those assumptions.
 - [ ] Persistence ON: save/reload DXF matches entity counts.
       Persistence OFF: `LcPersistenceNotAvailable`.
 - [ ] Load/save outside `--root` returns `LcPathDenied`.
+      Symlink and hard-link paths inside `--root` are also denied.
 - [ ] Headless `list_operations` does not crash on an empty registry.
 - [ ] `lc.pyi` + `py.typed` shipped; README states the embedded-only
       caveat.

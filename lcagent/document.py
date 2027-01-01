@@ -6,8 +6,8 @@ from typing import Any, Dict, List, Optional
 
 import lc
 
-from .errors import LcNotFoundError, LcOperationError
-from .serialize import build_entity, to_json
+from .errors import LcNotFoundError, LcOperationError, LcUnsupportedEntity
+from .serialize import CREATE_TYPES, build_entity, to_json
 
 
 class DocumentView:
@@ -188,13 +188,37 @@ def _ensure_block(document: Any, spec: Dict[str, Any]) -> Any:
     return block
 
 
+def _entity_by_id(document: Any, entity_id: int) -> Any:
+    if hasattr(document, "entityByID"):
+        return document.entityByID(int(entity_id))
+    return document.entityContainer().entityByID(int(entity_id))
+
+
+def _all_entities(document: Any) -> List[Any]:
+    view = DocumentView(document)
+    entities = list(view.list_entities())
+    seen = {int(entity.id()) for entity in entities}
+    for block in view.blocks():
+        for entity in document.entitiesByBlock(block).asVector(32767):
+            assigned = entity.block()
+            if assigned is None or assigned.name() != block.name():
+                continue
+            entity_id = int(entity.id())
+            if entity_id not in seen:
+                entities.append(entity)
+                seen.add(entity_id)
+    return entities
+
+
+def _keep_unsupported(document: Any, spec: Dict[str, Any]) -> bool:
+    entity_id = spec.get("id")
+    return entity_id is not None and _entity_by_id(document, int(entity_id)) is not None
+
+
 def restore(snapshot_doc: Dict[str, Any], document: Any) -> Dict[str, Any]:
     """Replace document content with snapshot content in one undo-able pass."""
     if not isinstance(snapshot_doc, dict):
         raise LcOperationError("Snapshot must be an object")
-
-    view = DocumentView(document)
-    current = view.list_entities()
 
     # Missing layers/blocks must exist before builders resolve them by name.
     # Entity replacement itself is one Builder transaction so undo restores
@@ -206,29 +230,55 @@ def restore(snapshot_doc: Dict[str, Any], document: Any) -> Dict[str, Any]:
     for block_spec in snapshot_doc.get("blocks") or []:
         _ensure_block(document, block_spec)
 
-    transaction = lc.operation.Builder(document, "lcagent restore")
+    keep_ids = set()
+    rebuild_model: List[Dict[str, Any]] = []
+    rebuild_children: List[Dict[str, Any]] = []
 
+    def _classify(spec: Dict[str, Any], bucket: List[Dict[str, Any]]) -> None:
+        type_name = spec.get("type")
+        if type_name in CREATE_TYPES and not spec.get("unsupported"):
+            # Preflight must not insert children or otherwise mutate the
+            # document. Restore already created snapshot blocks above.
+            build_entity(spec, document)
+            bucket.append(spec)
+            return
+        if _keep_unsupported(document, spec):
+            keep_ids.add(int(spec["id"]))
+            return
+        raise LcUnsupportedEntity(
+            "Snapshot contains an entity that cannot be reconstructed",
+            data={"type": type_name, "id": spec.get("id")},
+        )
+
+    for spec in snapshot_doc.get("entities") or []:
+        _classify(spec, rebuild_model)
     for block_spec in snapshot_doc.get("blocks") or []:
         for child in block_spec.get("entities") or []:
-            child_id = child.get("id")
-            if child_id is not None and document.entityContainer().entityByID(int(child_id)) is not None:
-                continue
-            child_builder = lc.operation.EntityBuilder.new(document)
-            child_builder.appendEntity(build_entity(child, document))
-            transaction.append(child_builder)
+            child_spec = dict(child)
+            child_spec.setdefault("block", block_spec.get("name"))
+            _classify(child_spec, rebuild_children)
 
-    if current:
+    transaction = lc.operation.Builder(document, "lcagent restore")
+    removable = [
+        entity for entity in _all_entities(document) if int(entity.id()) not in keep_ids
+    ]
+    if removable:
         remover = lc.operation.EntityBuilder.new(document)
-        for entity in current:
+        for entity in removable:
             remover.appendEntity(entity)
         remover.appendOperation(lc.operation.Push.new())
         remover.appendOperation(lc.operation.Remove.new())
         transaction.append(remover)
 
-    specs = snapshot_doc.get("entities") or []
-    if specs:
+    if rebuild_children:
+        child_adder = lc.operation.EntityBuilder.new(document)
+        for spec in rebuild_children:
+            child_adder.appendEntity(build_entity(spec, document))
+        transaction.append(child_adder)
+
+    if rebuild_model:
         adder = lc.operation.EntityBuilder.new(document)
-        for spec in specs:
+        for spec in rebuild_model:
             adder.appendEntity(build_entity(spec, document))
         transaction.append(adder)
 

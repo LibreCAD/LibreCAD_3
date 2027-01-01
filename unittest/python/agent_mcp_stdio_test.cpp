@@ -108,6 +108,7 @@ TEST(AgentMcpStdioTest, StdioSessionCreatesSnapshotsAndRejectsEscapes) {
     EXPECT_EQ(init[0], '{');
     EXPECT_NE(init.find("\"jsonrpc\""), std::string::npos);
     EXPECT_NE(init.find("lcagentd"), std::string::npos);
+    EXPECT_NE(init.find("2025-11-25"), std::string::npos);
 
     send(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
     send(R"({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}})");

@@ -324,5 +324,6 @@ if(WITH_PYTHONSCRIPT AND TARGET lcagentd)
     add_dependencies(lcunittest lcagent_build_tree lcagentd)
     target_compile_definitions(lcunittest PRIVATE
         LCAGENT_RUNTIME_DIR="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
-        LCAGENTD_EXECUTABLE="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/lcagentd")
+        LCAGENTD_EXECUTABLE="$<TARGET_FILE:lcagentd>"
+        LC_UNITTEST_RES_DIR="${CMAKE_SOURCE_DIR}/res")
 endif()

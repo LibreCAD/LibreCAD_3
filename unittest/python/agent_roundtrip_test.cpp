@@ -223,3 +223,261 @@ assert len(document.waitingCustomEntities('LC Plugin')) == 1
                     .waitingCustomEntities("LC Plugin")
                     .empty());
 }
+
+TEST(AgentRoundtripTest, LWPolylineAndSplinePreserveBoundGeometry) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.serialize import from_json, to_json
+from lcagent.document import snapshot, restore
+
+layer = document.layerByName('0')
+builder = lc.builder.LWPolylineBuilder()
+builder.setLayer(layer)
+builder.setVertices([
+    lc.builder.LWBuilderVertex(lc.geo.Coordinate(0.0, 0.0), 0.0, 0.0, 0.5, 0.0),
+    lc.builder.LWBuilderVertex(lc.geo.Coordinate(2.0, 0.0), 0.0, 0.0, 0.0, 0.0),
+    lc.builder.LWBuilderVertex(lc.geo.Coordinate(2.0, 1.0), 0.25, 0.25, 0.0, 0.0),
+])
+builder.setClosed(True)
+builder.setConstantWidth(0.0)
+builder.setElevation(0.0)
+builder.setThickness(0.0)
+entity = builder.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(entity); eb.execute()
+payload = to_json(entity, document)
+assert payload['closed'] is True
+assert abs(payload['vertices'][0]['bulge'] - 0.5) < 1e-9
+assert abs(payload['width']) < 1e-9
+assert abs(payload['elevation']) < 1e-9
+assert abs(payload['thickness']) < 1e-9
+rebuilt = from_json(payload, document, insert=False)
+after = to_json(rebuilt, document)
+assert after['closed'] is True
+assert abs(after['vertices'][0]['bulge'] - 0.5) < 1e-9
+assert abs(after['vertices'][2]['startWidth'] - 0.25) < 1e-9
+assert abs(after['width']) < 1e-9
+assert abs(after['thickness']) < 1e-9
+assert abs(rebuilt.tickness()) < 1e-9
+
+spline = lc.builder.SplineBuilder()
+spline.setLayer(layer)
+spline.setDegree(3)
+spline.setControlPoints([
+    lc.geo.Coordinate(0.0, 0.0), lc.geo.Coordinate(1.0, 1.0),
+    lc.geo.Coordinate(2.0, 0.0), lc.geo.Coordinate(3.0, 1.0)])
+spline.setWeights([1.0, 0.5, 0.5, 1.0])
+spline_entity = spline.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(spline_entity); eb.execute()
+spline_payload = to_json(spline_entity, document)
+assert spline_payload['weights'] == [1.0, 0.5, 0.5, 1.0]
+spline_rebuilt = from_json(spline_payload, document, insert=False)
+assert to_json(spline_rebuilt, document)['weights'] == [1.0, 0.5, 0.5, 1.0]
+
+snap = snapshot(document)
+restore(snap, document)
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, HatchDrawingSnapshotsAndRestoreKeepsUnsupportedEntities) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+#if USE_PERSISTENCE
+    session.ns.set(
+        "hatch_path",
+        std::string(LC_UNITTEST_RES_DIR) + "/hatch/gost_glass.dxf");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+from lcagent.serialize import to_json
+from lcagent.errors import LcUnsupportedEntity
+
+imported = lc.persistence.File.importFile(document, hatch_path, lc.persistence.File.Library.LIBDXFRW)
+assert imported.ok and imported.entitiesDelivered > 0
+snap = snapshot(document)
+unsupported = [e for e in snap['entities'] if e.get('unsupported')]
+for block in snap['blocks']:
+    unsupported.extend(e for e in block.get('entities') or [] if e.get('unsupported'))
+assert unsupported, 'hatch fixture should expose at least one unbound entity'
+assert all(item.get('readOnly') for item in unsupported)
+ids = [item['id'] for item in unsupported]
+restore(snap, document)
+for entity_id in ids:
+    kept = document.entityByID(int(entity_id))
+    assert kept is not None
+    payload = to_json(kept, document)
+    assert payload.get('unsupported') is True
+raised = False
+try:
+    restore({'layers': snap['layers'], 'blocks': [], 'linePatterns': [],
+             'entities': [{'type': 'Hatch', 'id': 999999, 'unsupported': True}]}, document)
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+#else
+    const std::string script = R"PY(
+from lcagent.document import restore
+from lcagent.errors import LcUnsupportedEntity
+raised = False
+try:
+    restore({'layers': [{'name': '0', 'frozen': False, 'color': {'r': 255, 'g': 255, 'b': 255, 'a': 255}, 'lineWidth': 1.0}],
+             'blocks': [], 'linePatterns': [],
+             'entities': [{'type': 'Hatch', 'id': 999999, 'unsupported': True}]}, document)
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+#endif
+}
+
+TEST(AgentRoundtripTest, RestoreReplacesBlockChildren) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+
+layer = document.layerByName('0')
+block = lc.meta.Block('REVIEW_BLOCK', lc.geo.Coordinate(0.0, 0.0))
+lc.operation.AddBlock.new(document, block).execute()
+
+def add_block_line(x2):
+    b = lc.builder.LineBuilder(); b.setLayer(layer); b.setBlock(block)
+    b.setStartPoint(lc.geo.Coordinate(0.0, 0.0)); b.setEndPoint(lc.geo.Coordinate(x2, 0.0))
+    entity = b.build()
+    eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(entity); eb.execute()
+    return entity
+
+original = add_block_line(1.0)
+snap = snapshot(document)
+add_block_line(4.0)
+children = [e for e in document.entitiesByBlock(block).asVector(32767)
+            if e.block() is not None and e.block().name() == 'REVIEW_BLOCK']
+assert len(children) == 2
+restore(snap, document)
+children = [e for e in document.entitiesByBlock(block).asVector(32767)
+            if e.block() is not None and e.block().name() == 'REVIEW_BLOCK']
+assert len(children) == 1
+assert abs(children[0].end().x() - 1.0) < 1e-9
+assert document.entityByID(original.id()) is not None
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, SandboxRejectsSymlinkAndHardlinkEscapes) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+import os, tempfile
+from lcagent.runtime import resolve_sandboxed_path, configure
+from lcagent.errors import LcPathDenied
+
+root = tempfile.mkdtemp(prefix='agent-root-')
+outside = tempfile.mkdtemp(prefix='agent-out-')
+configure(roots=[root], unrestricted=False)
+
+target = os.path.join(outside, 'escaped.dxf')
+link = os.path.join(root, 'escape.dxf')
+try:
+    os.symlink(target, link)
+except (OSError, NotImplementedError, AttributeError):
+    link = None
+if link is not None:
+    denied = False
+    try:
+        resolve_sandboxed_path(link, must_exist=False)
+    except LcPathDenied:
+        denied = True
+    assert denied, 'dangling symlink inside --root must be denied'
+    assert not os.path.exists(target)
+
+secret = os.path.join(outside, 'secret.txt')
+with open(secret, 'w') as fh:
+    fh.write('secret')
+hard = os.path.join(root, 'hard.txt')
+try:
+    os.link(secret, hard)
+except OSError:
+    hard = None
+if hard is not None:
+    denied = False
+    try:
+        resolve_sandboxed_path(hard, must_exist=True)
+    except LcPathDenied:
+        denied = True
+    assert denied, 'hard link to a file outside --root must be denied'
+    with open(secret, 'r') as fh:
+        assert fh.read() == 'secret'
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, FailedRestoreDoesNotMutateCustomEntityChildren) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+from lcagent.errors import LcUnsupportedEntity
+
+layer = document.layerByName('0')
+storage = lc.meta.CustomEntityStorage('LC Plugin', 'Rectangle',
+    lc.geo.Coordinate(1.0, 2.0), {'width': '10', 'height': '5'})
+lc.operation.AddBlock.new(document, storage).execute()
+child = lc.builder.LineBuilder(); child.setLayer(layer); child.setBlock(storage)
+child.setStartPoint(lc.geo.Coordinate(0.0, 0.0)); child.setEndPoint(lc.geo.Coordinate(1.0, 0.0))
+child_ent = child.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(child_ent); eb.execute()
+ins = lc.builder.InsertBuilder(); ins.setLayer(layer); ins.setDocument(document)
+ins.setCoordinate(lc.geo.Coordinate(1.0, 2.0)); ins.setDisplayBlock(storage)
+ins_ent = ins.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(ins_ent); eb.execute()
+
+snap = snapshot(document)
+extra = lc.builder.LineBuilder(); extra.setLayer(layer)
+extra.setStartPoint(lc.geo.Coordinate(0.0, 1.0)); extra.setEndPoint(lc.geo.Coordinate(2.0, 1.0))
+extra_ent = extra.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(extra_ent); eb.execute()
+before_model = sorted(int(e.id()) for e in document.entityContainer().asVector(32767))
+before_child = [e for e in document.entitiesByBlock(storage).asVector(32767)
+                if e.block() is not None and e.block().name() == storage.name()]
+assert len(before_child) == 1
+child_id = int(before_child[0].id())
+child_end = float(before_child[0].end().x())
+
+bad = dict(snap)
+bad['entities'] = list(snap['entities']) + [{'type': 'Hatch', 'id': 424242, 'unsupported': True}]
+raised = False
+try:
+    restore(bad, document)
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+after_model = sorted(int(e.id()) for e in document.entityContainer().asVector(32767))
+assert after_model == before_model
+kept = document.entityByID(child_id)
+assert kept is not None
+assert abs(float(kept.end().x()) - child_end) < 1e-9
+assert document.entityByID(int(extra_ent.id())) is not None
+
+restore(snap, document)
+children = [e for e in document.entitiesByBlock(storage).asVector(32767)
+            if e.block() is not None and e.block().name() == storage.name()]
+assert len(children) == 1
+assert document.entityByID(int(extra_ent.id())) is None
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, InitializeReturnsSupportedProtocolVersion) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.mcp_stdio import _initialize
+from lcagent.schema import PROTOCOL_VERSION
+assert _initialize({'protocolVersion': '1999-01-01'})['protocolVersion'] == PROTOCOL_VERSION
+assert _initialize({'protocolVersion': PROTOCOL_VERSION})['protocolVersion'] == PROTOCOL_VERSION
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}

@@ -204,6 +204,7 @@ def to_json(entity: Any, document: Any = None) -> Dict[str, Any]:
         payload["closed"] = bool(entity.closed())
         payload["width"] = float(entity.width())
         payload["elevation"] = float(entity.elevation())
+        payload["thickness"] = float(entity.tickness())
         return payload
     if type_name == "Spline":
         payload["degree"] = int(entity.degree())
@@ -298,10 +299,19 @@ def to_json(entity: Any, document: Any = None) -> Dict[str, Any]:
             payload["children"] = children
         return payload
 
-    raise LcUnsupportedEntity(
-        "Entity type is not supported for serialization",
-        data={"type": type_name},
-    )
+    # Unbound types such as Hatch still have to appear in snapshots so a
+    # mixed drawing can be queried and loaded. Reconstruction stays gated.
+    payload["readOnly"] = True
+    payload["unsupported"] = True
+    try:
+        box = entity.boundingBox()
+        payload["bbox"] = {
+            "min": coord_to_json(box.minP()),
+            "max": coord_to_json(box.maxP()),
+        }
+    except Exception:
+        pass
+    return payload
 
 
 def _resolve_layer(document: Any, name: Optional[str]) -> Any:
@@ -415,16 +425,28 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             vertices = spec.get("vertices") or []
             if not vertices:
                 raise LcSerializationError("LWPolyline requires vertices")
-            if hasattr(builder, "setWidth"):
-                builder.setWidth(float(spec.get("width", 0.0)))
+            built_vertices = []
             for vertex in vertices:
                 location = coord_from_json(vertex["location"] if "location" in vertex else vertex)
-                bulge = float(vertex.get("bulge", 0.0)) if isinstance(vertex, dict) else 0.0
-                if abs(bulge) > 0.0:
-                    builder.addArcVertex(location)
-                    builder.modifyLastVertexArc()
+                if isinstance(vertex, dict):
+                    built_vertices.append(
+                        lc.builder.LWBuilderVertex(
+                            location,
+                            float(vertex.get("startWidth", 0.0)),
+                            float(vertex.get("endWidth", 0.0)),
+                            float(vertex.get("bulge", 0.0)),
+                            0.0,
+                        )
+                    )
                 else:
-                    builder.addLineVertex(location)
+                    built_vertices.append(lc.builder.LWBuilderVertex(location, 0.0))
+            builder.setVertices(built_vertices)
+            builder.setClosed(bool(spec.get("closed", False)))
+            builder.setConstantWidth(float(spec.get("width", 0.0)))
+            if "elevation" in spec:
+                builder.setElevation(float(spec["elevation"]))
+            if "thickness" in spec:
+                builder.setThickness(float(spec["thickness"]))
             return builder.build()
         if type_name == "Spline":
             builder = lc.builder.SplineBuilder()
@@ -441,6 +463,8 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
                 builder.setKnotPoints([float(k) for k in spec["knotPoints"]])
             if spec.get("fitPoints"):
                 builder.setFitPoints([coord_from_json(p) for p in spec["fitPoints"]])
+            if spec.get("weights"):
+                builder.setWeights([float(w) for w in spec["weights"]])
             if spec.get("startTangent"):
                 builder.setStartTangent(coord_from_json(spec["startTangent"]))
             if spec.get("endTangent"):
@@ -545,11 +569,9 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
         if type_name in ("CustomEntity", "ScriptCustomEntity"):
             # Reconstructing script callbacks is a plugin concern. Without a
             # registered plugin the entity remains a storage-backed Insert.
-            storage = _custom_storage(spec)
-            _ensure_block(document, storage)
-            for child in spec.get("children") or []:
-                child_entity = build_entity(child, document)
-                _insert_entity(document, child_entity)
+            # Building stays side-effect free: callers that insert must first
+            # ensure the storage block and any children.
+            storage = _resolve_custom_storage(document, spec)
             builder = lc.builder.InsertBuilder()
             _apply_common(builder, spec, document)
             builder.setDocument(document)
@@ -573,6 +595,31 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
         "Entity type is not in the v1 create set",
         data={"type": type_name},
     )
+
+
+def _resolve_custom_storage(document: Any, spec: Dict[str, Any]) -> Any:
+    block_name = spec.get("displayBlock")
+    if block_name:
+        try:
+            return _resolve_block(document, block_name)
+        except LcNotFoundError:
+            pass
+    return _custom_storage(spec)
+
+
+def prepare_insert(spec: Dict[str, Any], document: Any) -> None:
+    """Create CustomEntity storage and children before the parent is inserted."""
+    if not isinstance(spec, dict):
+        return
+    type_name = spec.get("type")
+    if type_name not in ("CustomEntity", "ScriptCustomEntity"):
+        return
+    storage = _custom_storage(spec)
+    _ensure_block(document, storage)
+    for child in spec.get("children") or []:
+        child_spec = dict(child)
+        child_spec.setdefault("block", storage.name())
+        from_json(child_spec, document, insert=True)
 
 
 def _custom_storage(spec: Dict[str, Any]) -> Any:
@@ -611,6 +658,8 @@ def _insert_entity(document: Any, entity: Any) -> None:
 
 def from_json(spec: Dict[str, Any], document: Any, insert: bool = True) -> Any:
     """Reconstruct an entity and optionally insert it through EntityBuilder."""
+    if insert:
+        prepare_insert(spec, document)
     entity = build_entity(spec, document)
     if insert:
         _insert_entity(document, entity)

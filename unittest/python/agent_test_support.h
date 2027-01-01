@@ -20,6 +20,10 @@
 #define LCAGENTD_EXECUTABLE ""
 #endif
 
+#ifndef LC_UNITTEST_RES_DIR
+#define LC_UNITTEST_RES_DIR ""
+#endif
+
 namespace lc {
 namespace agent_test {
 

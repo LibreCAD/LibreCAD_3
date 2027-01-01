@@ -98,6 +98,22 @@ void lc::builder::LWPolylineBuilder::setWidth(double width) {
     }
 }
 
+void lc::builder::LWPolylineBuilder::setConstantWidth(double width) {
+    _width = width;
+}
+
+void lc::builder::LWPolylineBuilder::setElevation(double elevation) {
+    _elevation = elevation;
+}
+
+void lc::builder::LWPolylineBuilder::setThickness(double thickness) {
+    _thickness = thickness;
+}
+
+void lc::builder::LWPolylineBuilder::setClosed(bool closed) {
+    _closed = closed;
+}
+
 const std::vector<lc::builder::LWBuilderVertex>& lc::builder::LWPolylineBuilder::getVertices()
 {
     return _vertices;

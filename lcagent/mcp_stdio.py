@@ -65,8 +65,9 @@ def _initialize(params: Dict[str, Any]) -> Dict[str, Any]:
     client_version = None
     if isinstance(params, dict):
         client_version = params.get("protocolVersion")
+    supported = {PROTOCOL_VERSION}
     return {
-        "protocolVersion": client_version or PROTOCOL_VERSION,
+        "protocolVersion": client_version if client_version in supported else PROTOCOL_VERSION,
         "capabilities": {
             "tools": {"listChanged": False},
             "resources": {"listChanged": False},

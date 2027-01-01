@@ -28,6 +28,7 @@ stdout; logs go to stderr.
 Flags:
 
 - `--root <dir>` (repeatable): load/save sandbox. Tests pass a temp directory.
+  Paths that resolve through a symlink or hard link inside the root are denied.
 - `--unrestricted`: disable the path sandbox. Off in documented client configs.
 - `--help`: print usage to stderr and exit.
 
@@ -60,7 +61,7 @@ builders and `EntityBuilder`, preserving ids with `setID`.
   `LcPersistenceNotAvailable` when the submodule is absent.
 - GUI operations are listed only when `operation_registry` is populated.
   `run_operation` is not a v1 tool.
-- Image is serialize-only. Hatch is unsupported until bound.
+- Image and Hatch snapshot as read-only records. Reconstructing them stays unsupported until bound.
 
 ## Concurrency
 

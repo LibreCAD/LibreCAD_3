@@ -268,9 +268,20 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .def("setFitTolerance",    &lc::builder::SplineBuilder::setFitTolerance)
         .def("setFlags",           &lc::builder::SplineBuilder::setFlags)
         .def("setKnotPoints",      &lc::builder::SplineBuilder::setKnotPoints)
+        .def("setWeights",         &lc::builder::SplineBuilder::setWeights)
+        .def("weights",            &lc::builder::SplineBuilder::weights)
         .def("setNormalVector",    &lc::builder::SplineBuilder::setNormalVector)
         .def("setStartTangent",    &lc::builder::SplineBuilder::setStartTangent)
         .def("startTangent",       &lc::builder::SplineBuilder::startTangent);
+
+    py::class_<lc::builder::LWBuilderVertex>(m_builder, "LWBuilderVertex")
+        .def(py::init<lc::geo::Coordinate, double>())
+        .def(py::init<lc::geo::Coordinate, double, double, double, double>())
+        .def_readwrite("location",   &lc::builder::LWBuilderVertex::location)
+        .def_readwrite("bulge",      &lc::builder::LWBuilderVertex::bulge)
+        .def_readwrite("startWidth", &lc::builder::LWBuilderVertex::startWidth)
+        .def_readwrite("endWidth",   &lc::builder::LWBuilderVertex::endWidth)
+        .def_readwrite("hintAngle",  &lc::builder::LWBuilderVertex::hintAngle);
 
     py::class_<lc::builder::LWPolylineBuilder, lc::builder::CADEntityBuilder>(m_builder, "LWPolylineBuilder")
         .def(py::init<>())
@@ -281,7 +292,16 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .def("modifyLastVertexLine", &lc::builder::LWPolylineBuilder::modifyLastVertexLine)
         .def("removeVertex",         &lc::builder::LWPolylineBuilder::removeVertex)
         .def("getVertices",          &lc::builder::LWPolylineBuilder::getVertices)
+        .def("setVertices",          &lc::builder::LWPolylineBuilder::setVertices)
         .def("setWidth",             &lc::builder::LWPolylineBuilder::setWidth)
+        .def("setConstantWidth",     &lc::builder::LWPolylineBuilder::setConstantWidth)
+        .def("setElevation",         &lc::builder::LWPolylineBuilder::setElevation)
+        .def("setThickness",         &lc::builder::LWPolylineBuilder::setThickness)
+        .def("setClosed",            &lc::builder::LWPolylineBuilder::setClosed)
+        .def("closed",               &lc::builder::LWPolylineBuilder::closed)
+        .def("width",                &lc::builder::LWPolylineBuilder::width)
+        .def("elevation",            &lc::builder::LWPolylineBuilder::elevation)
+        .def("thickness",            &lc::builder::LWPolylineBuilder::thickness)
         .def("copy",                 &lc::builder::LWPolylineBuilder::copy)
         .def("build",                &lc::builder::LWPolylineBuilder::build);
 
