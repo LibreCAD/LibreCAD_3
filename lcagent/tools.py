@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List, Optional
 
 import lc
@@ -174,9 +175,13 @@ def _require_persistence() -> None:
 
 
 def tool_load_document(arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    _require_persistence()
     args = arguments or {}
-    path = resolve_sandboxed_path(str(args.get("path", "")), must_exist=True)
+    # Path policy is independent of the persistence gate so a sandbox escape
+    # stays LcPathDenied even when lc.persistence is absent.
+    path = resolve_sandboxed_path(str(args.get("path", "")), must_exist=False)
+    _require_persistence()
+    if not os.path.exists(path):
+        raise LcNotFoundError("Path does not exist", data={"path": path})
     storage = lc.storage.StorageManagerImpl()
     document = lc.storage.DocumentImpl(storage)
     result = lc.persistence.File.importFile(
@@ -197,9 +202,9 @@ def tool_load_document(arguments: Optional[Dict[str, Any]] = None) -> Dict[str, 
 
 
 def tool_save_document(arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    _require_persistence()
     args = arguments or {}
     path = resolve_sandboxed_path(str(args.get("path", "")), must_exist=False)
+    _require_persistence()
     file_type = lc.persistence.File.Type.LIBDXFRW_DXF_R2000
     requested = args.get("type")
     if requested:

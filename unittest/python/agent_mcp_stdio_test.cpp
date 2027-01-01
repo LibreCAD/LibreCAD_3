@@ -18,6 +18,7 @@
 #include <unistd.h>
 #endif
 
+#if USE_PERSISTENCE
 namespace {
 
 std::string jsonEscape(const std::string& value) {
@@ -32,6 +33,7 @@ std::string jsonEscape(const std::string& value) {
 }
 
 } // namespace
+#endif
 
 TEST(AgentMcpStdioTest, HelpWritesToStderr) {
     const std::string exe = lc::agent_test::lcagentdPath();
