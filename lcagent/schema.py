@@ -352,12 +352,12 @@ def _entity_support() -> Dict[str, Dict[str, str]]:
         elif name == "Image":
             support[name] = {"create": "unsupported", "read": "yes"}
         elif name == "Hatch":
-            support[name] = {"create": "unsupported", "read": "unsupported"}
+            support[name] = {"create": "unsupported", "read": "yes"}
         elif name in READ_TYPES:
             support[name] = {"create": "no", "read": "yes"}
         else:
             support[name] = {"create": "no", "read": "yes"}
-    support["Hatch"] = {"create": "unsupported", "read": "unsupported"}
+    support["Hatch"] = {"create": "unsupported", "read": "yes"}
     support["Image"] = {"create": "unsupported", "read": "yes"}
     support["CustomEntity"] = {
         "create": "storage",

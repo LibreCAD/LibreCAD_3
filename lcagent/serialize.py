@@ -205,6 +205,8 @@ def to_json(entity: Any, document: Any = None) -> Dict[str, Any]:
         payload["width"] = float(entity.width())
         payload["elevation"] = float(entity.elevation())
         payload["thickness"] = float(entity.tickness())
+        if hasattr(entity, "extrusionDirection"):
+            payload["extrusionDirection"] = coord_to_json(entity.extrusionDirection())
         return payload
     if type_name == "Spline":
         payload["degree"] = int(entity.degree())
@@ -247,6 +249,14 @@ def to_json(entity: Any, document: Any = None) -> Dict[str, Any]:
             payload["strikethrough"] = bool(entity.strikethrough())
             payload["bold"] = bool(entity.bold())
             payload["italic"] = bool(entity.italic())
+            if hasattr(entity, "width"):
+                payload["width"] = float(entity.width())
+            if hasattr(entity, "drawingDirection"):
+                payload["mtextDrawingDirection"] = _enum_int(entity.drawingDirection())
+            if hasattr(entity, "lineSpacingFactor"):
+                payload["lineSpacingFactor"] = float(entity.lineSpacingFactor())
+            if hasattr(entity, "lineSpacingStyle"):
+                payload["lineSpacingStyle"] = _enum_int(entity.lineSpacingStyle())
         return payload
     if type_name == "Image":
         payload["name"] = entity.name()
@@ -447,6 +457,8 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
                 builder.setElevation(float(spec["elevation"]))
             if "thickness" in spec:
                 builder.setThickness(float(spec["thickness"]))
+            if spec.get("extrusionDirection") and hasattr(builder, "setExtrusionDirection"):
+                builder.setExtrusionDirection(coord_from_json(spec["extrusionDirection"]))
             return builder.build()
         if type_name == "Spline":
             builder = lc.builder.SplineBuilder()
@@ -511,6 +523,24 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
                 builder.setBold(bool(spec["bold"]))
             if "italic" in spec:
                 builder.setItalic(bool(spec["italic"]))
+            if "width" in spec and hasattr(builder, "setWidth"):
+                builder.setWidth(float(spec["width"]))
+            if "mtextDrawingDirection" in spec and hasattr(builder, "setMTextDrawingDirection"):
+                builder.setMTextDrawingDirection(
+                    _enum_arg(
+                        getattr(lc.builder.TextConst, "MTextDrawingDirection", None),
+                        spec["mtextDrawingDirection"],
+                    )
+                )
+            if "lineSpacingFactor" in spec and hasattr(builder, "setLineSpacingFactor"):
+                builder.setLineSpacingFactor(float(spec["lineSpacingFactor"]))
+            if "lineSpacingStyle" in spec and hasattr(builder, "setLineSpacingStyle"):
+                builder.setLineSpacingStyle(
+                    _enum_arg(
+                        getattr(lc.builder.TextConst, "LineSpacingStyle", None),
+                        spec["lineSpacingStyle"],
+                    )
+                )
             return builder.build()
         if type_name == "DimAligned":
             builder = lc.builder.DimAlignedBuilder()
@@ -658,14 +688,57 @@ def _insert_entity(document: Any, entity: Any) -> None:
 
 def from_json(spec: Dict[str, Any], document: Any, insert: bool = True) -> Any:
     """Reconstruct an entity and optionally insert it through EntityBuilder."""
-    if insert:
-        prepare_insert(spec, document)
-    entity = build_entity(spec, document)
-    if insert:
-        _insert_entity(document, entity)
+    if not insert:
+        return build_entity(spec, document)
+
+    transaction = lc.operation.Builder(document, "lcagent create")
+    type_name = spec.get("type") if isinstance(spec, dict) else None
+    if type_name in ("CustomEntity", "ScriptCustomEntity"):
+        storage = _custom_storage(spec)
+        existing = None
+        if hasattr(document, "blockByName"):
+            existing = document.blockByName(storage.name())
+        if existing is None:
+            for candidate in document.blocks():
+                if candidate.name() == storage.name():
+                    existing = candidate
+                    break
+        add_block = None
+        if existing is None:
+            add_block = lc.operation.AddBlock.new(document, storage)
+            add_block.execute()
+        try:
+            children = []
+            for child in spec.get("children") or []:
+                child_spec = dict(child)
+                child_spec.setdefault("block", storage.name())
+                children.append(build_entity(child_spec, document))
+            entity = build_entity(spec, document)
+        except Exception:
+            if add_block is not None:
+                add_block.undo()
+            raise
+        if add_block is not None:
+            add_block.undo()
+            transaction.append(add_block)
+        if children:
+            child_adder = lc.operation.EntityBuilder.new(document)
+            for child in children:
+                child_adder.appendEntity(child)
+            transaction.append(child_adder)
+    else:
+        entity = build_entity(spec, document)
+
+    adder = lc.operation.EntityBuilder.new(document)
+    adder.appendEntity(entity)
+    transaction.append(adder)
+    transaction.execute()
+    found = None
+    if hasattr(document, "entityByID"):
+        found = document.entityByID(entity.id())
+    if found is None:
         found = document.entityContainer().entityByID(entity.id())
-        return found if found is not None else entity
-    return entity
+    return found if found is not None else entity
 
 
 def entities_to_json(entities: Iterable[Any], document: Any = None) -> List[Dict[str, Any]]:

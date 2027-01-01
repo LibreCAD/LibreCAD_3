@@ -67,6 +67,8 @@ public:
 
     void setClosed(bool closed);
 
+    void setExtrusionDirection(const geo::Coordinate& extrusionDirection);
+
     void removeVertex(int index);
 
     const std::vector<lc::builder::LWBuilderVertex>& getVertices();

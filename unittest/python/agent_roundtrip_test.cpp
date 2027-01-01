@@ -470,6 +470,186 @@ assert document.entityByID(int(extra_ent.id())) is None
     ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
 }
 
+TEST(AgentRoundtripTest, FailedRestoreDoesNotCreateMetaOrKeepForeignIds) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+from lcagent.errors import LcUnsupportedEntity
+from lcagent.serialize import to_json
+
+layer = document.layerByName('0')
+b = lc.builder.LineBuilder(); b.setLayer(layer)
+b.setStartPoint(lc.geo.Coordinate(0.0, 0.0)); b.setEndPoint(lc.geo.Coordinate(1.0, 0.0))
+line = b.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(line); eb.execute()
+before = snapshot(document)
+
+raised = False
+try:
+    restore({
+        'layers': list(before['layers']) + [{'name': 'REVIEW_NEW_LAYER', 'frozen': False, 'color': {'r': 1, 'g': 2, 'b': 3, 'a': 255}, 'lineWidth': 1.0}],
+        'blocks': list(before['blocks']) + [{'name': 'REVIEW_NEW_BLOCK', 'base': {'x': 0, 'y': 0, 'z': 0}, 'entities': []}],
+        'linePatterns': list(before['linePatterns']) + [{'name': 'REVIEW_NEW_PATTERN', 'description': '', 'path': [1.0, -1.0]}],
+        'entities': [{'type': 'Hatch', 'id': 424242, 'unsupported': True}],
+    }, document)
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+after = snapshot(document)
+assert not any(item['name'] == 'REVIEW_NEW_LAYER' for item in after['layers'])
+assert not any(item['name'] == 'REVIEW_NEW_BLOCK' for item in after['blocks'])
+assert not any(item['name'] == 'REVIEW_NEW_PATTERN' for item in after['linePatterns'])
+assert document.entityByID(int(line.id())) is not None
+
+raised = False
+try:
+    keep = dict(before)
+    keep['entities'] = [{'type': 'Hatch', 'id': int(line.id()), 'unsupported': True}]
+    restore(keep, document)
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+assert document.entityByID(int(line.id())) is not None
+assert to_json(document.entityByID(int(line.id())), document)['type'] == 'Line'
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, RestorePreservesLayerLinePatternAndIsUndoable) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+
+pat = lc.builder.LinePatternBuilder()
+pat.setName('DASHED'); pat.setDescription('dash'); pat.addElement(1.0); pat.addElement(-1.0)
+pattern = pat.build()
+lc.operation.AddLinePattern.new(document, pattern).execute()
+layer = lc.meta.Layer('L1', lc.meta.MetaLineWidthByValue(1.0), lc.Color(255,255,255,255), pattern, False)
+lc.operation.AddLayer.new(document, layer).execute()
+snap = snapshot(document)
+fresh = lc.storage.DocumentImpl(lc.storage.StorageManagerImpl())
+restore(snap, fresh)
+restored = fresh.layerByName('L1')
+assert restored is not None
+assert restored.linePattern() is not None
+assert restored.linePattern().name() == 'DASHED'
+
+before_layers = sorted(item.name() for item in document.allLayers().values()) if isinstance(document.allLayers(), dict) else sorted(item.name() for item in document.allLayers())
+target = lc.storage.DocumentImpl(lc.storage.StorageManagerImpl())
+# Seed the same undo manager path used by the host session.
+from lcagent.runtime import configure, current_undo_manager
+restore({
+    'layers': [{'name': '0', 'frozen': False, 'color': {'r': 255, 'g': 255, 'b': 255, 'a': 255}, 'lineWidth': 1.0},
+               {'name': 'UNDO_LAYER', 'frozen': False, 'color': {'r': 255, 'g': 255, 'b': 255, 'a': 255}, 'lineWidth': 1.0}],
+    'blocks': [], 'linePatterns': [], 'entities': []
+}, document)
+assert document.layerByName('UNDO_LAYER') is not None
+undo_manager.undo()
+assert document.layerByName('UNDO_LAYER') is None
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, MTextAndLWPolylinePreserveBoundFields) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.serialize import from_json, to_json
+
+layer = document.layerByName('0')
+m = lc.builder.MTextBuilder(); m.setLayer(layer)
+m.setInsertionPoint(lc.geo.Coordinate(0.0, 0.0)); m.setTextValue('hi'); m.setHeight(1.0)
+m.setWidth(12.0)
+m.setMTextDrawingDirection(lc.builder.TextConst.MTextDrawingDirection.TopToBottom)
+ment = m.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(ment); eb.execute()
+payload = to_json(ment, document)
+assert abs(payload['width'] - 12.0) < 1e-9
+assert payload['mtextDrawingDirection'] == int(lc.builder.TextConst.MTextDrawingDirection.TopToBottom)
+rebuilt = from_json(payload, document, insert=False)
+assert abs(rebuilt.width() - 12.0) < 1e-9
+assert int(rebuilt.drawingDirection()) == payload['mtextDrawingDirection']
+
+poly = lc.builder.LWPolylineBuilder(); poly.setLayer(layer)
+poly.setVertices([
+    lc.builder.LWBuilderVertex(lc.geo.Coordinate(0.0, 0.0), 0.0),
+    lc.builder.LWBuilderVertex(lc.geo.Coordinate(1.0, 0.0), 0.0)])
+poly.setExtrusionDirection(lc.geo.Coordinate(0.0, 1.0, 0.0))
+pent = poly.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(pent); eb.execute()
+pp = to_json(pent, document)
+assert abs(pp['extrusionDirection']['y'] - 1.0) < 1e-9
+prebuilt = from_json(pp, document, insert=False)
+assert abs(prebuilt.extrusionDirection().y() - 1.0) < 1e-9
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, SaveFailureAndBlockChildLookup) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+#if USE_PERSISTENCE
+    const std::string script = R"PY(
+import os, tempfile
+from lcagent.errors import LcOperationError
+from lcagent.runtime import configure
+from lcagent.tools import tool_save_document, tool_query_entities, tool_get_entity
+from lcagent.mcp_stdio import handle_request
+
+layer = document.layerByName('0')
+block = lc.meta.Block('LOOKUP_BLOCK', lc.geo.Coordinate(0.0, 0.0))
+lc.operation.AddBlock.new(document, block).execute()
+b = lc.builder.LineBuilder(); b.setLayer(layer); b.setBlock(block)
+b.setStartPoint(lc.geo.Coordinate(0.0, 0.0)); b.setEndPoint(lc.geo.Coordinate(2.0, 0.0))
+child = b.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(child); eb.execute()
+found = tool_get_entity({'id': int(child.id())})
+assert found['id'] == int(child.id())
+queried = tool_query_entities({'id': int(child.id())})
+assert queried['count'] == 1
+resource = handle_request({'jsonrpc': '2.0', 'id': 1, 'method': 'resources/read', 'params': {'uri': 'lcagent://entity/%d' % int(child.id())}})
+assert 'error' not in resource
+missing = handle_request({'jsonrpc': '2.0', 'id': 2, 'method': 'resources/read', 'params': {'uri': 'lcagent://entity/999999'}})
+assert missing['error']['data']['code'] == 'LcNotFoundError'
+assert 'traceback' not in missing['error']['data'].get('data', {})
+
+root = tempfile.mkdtemp(prefix='agent-save-')
+configure(document=document, undo_manager=undo_manager, roots=[root], unrestricted=False)
+raised = False
+try:
+    tool_save_document({'path': os.path.join(root, 'missing-dir', 'out.dxf')})
+except LcOperationError:
+    raised = True
+assert raised
+)PY";
+#else
+    const std::string script = R"PY(
+from lcagent.tools import tool_query_entities, tool_get_entity
+from lcagent.mcp_stdio import handle_request
+
+layer = document.layerByName('0')
+block = lc.meta.Block('LOOKUP_BLOCK', lc.geo.Coordinate(0.0, 0.0))
+lc.operation.AddBlock.new(document, block).execute()
+b = lc.builder.LineBuilder(); b.setLayer(layer); b.setBlock(block)
+b.setStartPoint(lc.geo.Coordinate(0.0, 0.0)); b.setEndPoint(lc.geo.Coordinate(2.0, 0.0))
+child = b.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(child); eb.execute()
+found = tool_get_entity({'id': int(child.id())})
+assert found['id'] == int(child.id())
+queried = tool_query_entities({'id': int(child.id())})
+assert queried['count'] == 1
+resource = handle_request({'jsonrpc': '2.0', 'id': 1, 'method': 'resources/read', 'params': {'uri': 'lcagent://entity/%d' % int(child.id())}})
+assert 'error' not in resource
+missing = handle_request({'jsonrpc': '2.0', 'id': 2, 'method': 'resources/read', 'params': {'uri': 'lcagent://entity/999999'}})
+assert missing['error']['data']['code'] == 'LcNotFoundError'
+assert 'traceback' not in missing['error']['data'].get('data', {})
+)PY";
+#endif
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
 TEST(AgentRoundtripTest, InitializeReturnsSupportedProtocolVersion) {
     lc::agent_test::AgentSession session;
     ASSERT_EQ(session.injectAndImport(), "");

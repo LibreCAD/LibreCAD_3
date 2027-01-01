@@ -417,8 +417,8 @@ tools check availability at runtime (`hasattr(lc, "persistence")`,
     insert point). `from_json` raises `LcUnsupportedEntity`.
   - Hatch / unknown: snapshot as a read-only unsupported record.
     `from_json` still raises `LcUnsupportedEntity`. Restore keeps an
-    existing unsupported entity by id and refuses a snapshot that would
-    require recreating one.
+    existing unsupported entity only when the live id and type match, and
+    refuses a snapshot that would require recreating one.
 - `lcagent/document.py`:
   - `DocumentView(doc)`: `list_entities()` via
     `entityContainer().asVector()`, `get_by_id` via
@@ -429,6 +429,8 @@ tools check availability at runtime (`hasattr(lc, "persistence")`,
   - `restore(snapshot, doc)` is one Builder transaction: remove
     current entities, add missing meta types, append snapshot
     entities with preserved ids. Never mutate entities in place.
+    Classify the snapshot before creating layers, patterns, or
+    blocks so a refused restore leaves the document unchanged.
 - Layers must exist before entities reference them
   (`luacmdinterface/test.py` already documents this). Restore adds
   layers first.

@@ -59,6 +59,11 @@ std::string executableDirectory(const char* argv0) {
     char buffer[MAX_PATH];
     const DWORD length = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
     if (length > 0 && length < MAX_PATH) {
+        std::error_code ec;
+        const fs::path resolved = fs::weakly_canonical(buffer, ec);
+        if (!ec) {
+            return resolved.parent_path().string();
+        }
         return fs::path(buffer).parent_path().string();
     }
 #elif defined(__APPLE__)

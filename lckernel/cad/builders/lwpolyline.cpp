@@ -13,7 +13,7 @@ lc::builder::LWPolylineBuilder::LWPolylineBuilder()
     _elevation(1),
     _thickness(1),
     _closed(false),
-    _extrusionDirection(lc::geo::Coordinate(0, 0))
+    _extrusionDirection(lc::geo::Coordinate(0, 0, 1))
 {}
 
 void lc::builder::LWPolylineBuilder::addLineVertex(const lc::geo::Coordinate& vert)
@@ -112,6 +112,10 @@ void lc::builder::LWPolylineBuilder::setThickness(double thickness) {
 
 void lc::builder::LWPolylineBuilder::setClosed(bool closed) {
     _closed = closed;
+}
+
+void lc::builder::LWPolylineBuilder::setExtrusionDirection(const geo::Coordinate& extrusionDirection) {
+    _extrusionDirection = extrusionDirection;
 }
 
 const std::vector<lc::builder::LWBuilderVertex>& lc::builder::LWPolylineBuilder::getVertices()

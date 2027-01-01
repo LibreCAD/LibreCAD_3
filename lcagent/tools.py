@@ -49,10 +49,15 @@ def tool_query_entities(arguments: Optional[Dict[str, Any]] = None) -> Dict[str,
     args = arguments or {}
     view = DocumentView(_document())
     results = []
-    for entity in view.list_entities():
+    if args.get("id") is not None:
+        try:
+            entities = [view.get_by_id(int(args["id"]))]
+        except LcNotFoundError:
+            return {"entities": [], "count": 0}
+    else:
+        entities = view.list_entities()
+    for entity in entities:
         payload = to_json(entity, view.document)
-        if args.get("id") is not None and int(payload["id"]) != int(args["id"]):
-            continue
         if args.get("layer") and payload.get("layer") != args["layer"]:
             continue
         if args.get("type") and payload.get("type") != args["type"]:
@@ -211,7 +216,12 @@ def tool_save_document(arguments: Optional[Dict[str, Any]] = None) -> Dict[str, 
     if requested:
         file_type = getattr(lc.persistence.File.Type, str(requested), file_type)
     ok = lc.persistence.File.save(_document(), path, file_type)
-    return {"path": path, "ok": bool(ok)}
+    if not ok:
+        raise LcOperationError(
+            "Failed to save document",
+            data={"path": path, "ok": False},
+        )
+    return {"path": path, "ok": True}
 
 
 def tool_list_operations(arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

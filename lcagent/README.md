@@ -52,8 +52,11 @@ serialized. Restore is one undo-able transaction through the host-wired
 ## Snapshot / restore
 
 `snapshot` returns layers, blocks, line patterns, and entities with ids.
-`restore` removes current entities and reconstructs snapshot content through
-builders and `EntityBuilder`, preserving ids with `setID`.
+`restore` classifies the snapshot first, then removes current entities and
+reconstructs snapshot content through builders and `EntityBuilder`,
+preserving ids with `setID`. A refused restore does not add layers, patterns,
+or blocks. `save_document` raises when persistence reports a failed or
+incomplete write.
 
 ## Gates
 

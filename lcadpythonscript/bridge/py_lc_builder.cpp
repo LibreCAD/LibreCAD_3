@@ -298,6 +298,8 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .def("setElevation",         &lc::builder::LWPolylineBuilder::setElevation)
         .def("setThickness",         &lc::builder::LWPolylineBuilder::setThickness)
         .def("setClosed",            &lc::builder::LWPolylineBuilder::setClosed)
+        .def("setExtrusionDirection",&lc::builder::LWPolylineBuilder::setExtrusionDirection)
+        .def("extrusionDirection",   &lc::builder::LWPolylineBuilder::extrusionDirection)
         .def("closed",               &lc::builder::LWPolylineBuilder::closed)
         .def("width",                &lc::builder::LWPolylineBuilder::width)
         .def("elevation",            &lc::builder::LWPolylineBuilder::elevation)
@@ -458,7 +460,15 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .def("bold", &lc::builder::MTextBuilder::bold)
         .def("setBold", &lc::builder::MTextBuilder::setBold)
         .def("italic", &lc::builder::MTextBuilder::italic)
-        .def("setItalic", &lc::builder::MTextBuilder::setItalic);
+        .def("setItalic", &lc::builder::MTextBuilder::setItalic)
+        .def("width", &lc::builder::MTextBuilder::width)
+        .def("setWidth", &lc::builder::MTextBuilder::setWidth)
+        .def("mtextDrawingDirection", &lc::builder::MTextBuilder::mtextDrawingDirection)
+        .def("setMTextDrawingDirection", &lc::builder::MTextBuilder::setMTextDrawingDirection)
+        .def("lineSpacingFactor", &lc::builder::MTextBuilder::lineSpacingFactor)
+        .def("setLineSpacingFactor", &lc::builder::MTextBuilder::setLineSpacingFactor)
+        .def("lineSpacingStyle", &lc::builder::MTextBuilder::lineSpacingStyle)
+        .def("setLineSpacingStyle", &lc::builder::MTextBuilder::setLineSpacingStyle);
 
     // The alignment vocabulary itself. Without it a script can call
     // set_horizontal_align and has no name for what to pass.
@@ -498,6 +508,11 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
     py::enum_<lc::TextConst::LineSpacingStyle>(textConst, "LineSpacingStyle")
         .value("AtLeast", lc::TextConst::AtLeast)
         .value("Exact", lc::TextConst::Exact)
+        .export_values();
+    py::enum_<lc::TextConst::MTextDrawingDirection>(textConst, "MTextDrawingDirection")
+        .value("LeftToRight", lc::TextConst::MTextDrawingDirection::LeftToRight)
+        .value("TopToBottom", lc::TextConst::MTextDrawingDirection::TopToBottom)
+        .value("ByStyle", lc::TextConst::MTextDrawingDirection::ByStyle)
         .export_values();
 }
 

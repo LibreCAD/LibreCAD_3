@@ -11,7 +11,7 @@ import sys
 from typing import Any, Dict, Optional
 
 from .document import snapshot
-from .errors import error_from_exception
+from .errors import LcNotFoundError, LcOperationError, error_from_exception
 from .runtime import configure_from_host_globals, current_document, locked_call
 from .schema import PROTOCOL_VERSION, manifest
 from .serialize import to_json
@@ -108,12 +108,15 @@ def _read_resource(uri: str) -> Dict[str, Any]:
     elif uri.startswith("lcagent://entity/"):
         entity_id = int(uri.rsplit("/", 1)[-1])
         document = current_document()
-        entity = document.entityContainer().entityByID(entity_id)
+        if hasattr(document, "entityByID"):
+            entity = document.entityByID(entity_id)
+        else:
+            entity = document.entityContainer().entityByID(entity_id)
         if entity is None:
-            raise ValueError("Entity not found")
+            raise LcNotFoundError("Entity not found", data={"id": entity_id})
         payload = to_json(entity, document)
     else:
-        raise ValueError("Unknown resource URI")
+        raise LcOperationError("Unknown resource URI", data={"uri": uri})
     return {
         "contents": [
             {
