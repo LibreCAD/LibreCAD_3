@@ -1,0 +1,6 @@
+{
+  "type": "Circle",
+  "layer": "0",
+  "center": {"x": 50.0, "y": 50.0, "z": 0.0},
+  "radius": 5.0
+}

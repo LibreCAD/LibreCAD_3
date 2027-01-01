@@ -426,6 +426,8 @@ if(WITH_PYTHONSCRIPT)
     # Package installation is kept alongside the bindings and is resolved
     # from the executable/bundle at runtime.
     add_subdirectory("lcUIPy")
+    add_subdirectory("lcagent")
+    add_subdirectory("lcagentd")
 endif()
 
 add_subdirectory("lcviewernoqt")
@@ -487,6 +489,10 @@ if(APPLE)
         set_target_properties(librecad PROPERTIES
             INSTALL_RPATH "@executable_path/../${CMAKE_INSTALL_LIBDIR}")
     endif()
+    if(TARGET lcagentd)
+        set_target_properties(lcagentd PROPERTIES
+            INSTALL_RPATH "@executable_path/../${CMAKE_INSTALL_LIBDIR}")
+    endif()
 elseif(UNIX)
     foreach(_librecad_shared_target
             lckernel lcscripting persistence lcluascript lcpythonscript
@@ -498,6 +504,10 @@ elseif(UNIX)
     endforeach()
     if(TARGET librecad)
         set_target_properties(librecad PROPERTIES
+            INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+    endif()
+    if(TARGET lcagentd)
+        set_target_properties(lcagentd PROPERTIES
             INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
     endif()
 endif()

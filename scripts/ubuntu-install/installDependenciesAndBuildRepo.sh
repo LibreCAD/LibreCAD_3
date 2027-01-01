@@ -73,6 +73,7 @@ CORE_SUITES="${CORE_SUITES}:UiSettingsTest.*:MTextCodecTest.*"
 # so it must not skip. LcadViewerGlInitialization covers the message the canvas
 # shows when OpenGL still fails.
 CORE_SUITES="${CORE_SUITES}:GlewInitResultTest.*:GlewEglContextTest.*:LcadViewerGlInitialization.*"
+CORE_SUITES="${CORE_SUITES}:AgentSmokeTest.*:AgentErrorTest.*:AgentRoundtripTest.*:AgentConcurrencyTest.*:AgentMcpStdioTest.*"
 
 if [ -x ./bin/lcunittest ]; then
     echo "running lcunittest (core suites — blocking)"

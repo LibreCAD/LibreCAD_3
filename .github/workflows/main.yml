@@ -44,6 +44,28 @@ jobs:
           test -s build/python-runtime-inventory.txt
           cat build/python-runtime-inventory.txt
 
+      - name: Agent persistence-OFF gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-agent-no-persistence \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWITH_PYTHONSCRIPT=ON \
+            -DWITH_PERSISTENCE=OFF \
+            -DWITH_QT_UI=OFF \
+            -DWITH_LUACMDINTERFACE=OFF \
+            -DWITH_UNITTESTS=ON \
+            -DWITH_RENDERING_UNITTESTS=OFF
+          cmake --build build-agent-no-persistence --target lcunittest lcagentd --parallel 3
+          python3 scripts/run_required_gtests.py \
+            --binary build-agent-no-persistence/bin/lcunittest \
+            --filter='AgentSmokeTest.*:AgentErrorTest.*:AgentRoundtripTest.*:AgentConcurrencyTest.*:AgentMcpStdioTest.*' \
+            --require-suite 'AgentSmokeTest.' \
+            --require-suite 'AgentErrorTest.' \
+            --require-suite 'AgentRoundtripTest.' \
+            --require-suite 'AgentConcurrencyTest.' \
+            --require-suite 'AgentMcpStdioTest.'
+
       # The AppImage upload used to carry this build's inventory; the AppImage
       # now has its own build, so this one is kept as linux-arm64 keeps its own.
       - name: Upload x86_64 Python runtime inventory

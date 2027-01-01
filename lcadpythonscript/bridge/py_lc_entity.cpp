@@ -442,7 +442,11 @@ void import_py_lc_entity_namespace(py::module_& m_lc,
         .def("underlined",    &lc::entity::MText::underlined)
         .def("strikethrough", &lc::entity::MText::strikethrough)
         .def("bold",          &lc::entity::MText::bold)
-        .def("italic",        &lc::entity::MText::italic);
+        .def("italic",        &lc::entity::MText::italic)
+        .def("width",         &lc::entity::MText::width)
+        .def("drawingDirection", &lc::entity::MText::drawingDirection)
+        .def("lineSpacingFactor", &lc::entity::MText::lineSpacingFactor)
+        .def("lineSpacingStyle", &lc::entity::MText::lineSpacingStyle);
 
     py::classh<lc::entity::Image,
                lc::entity::CADEntity, lc::entity::Snapable, lc::Visitable>(m_entity, "Image")

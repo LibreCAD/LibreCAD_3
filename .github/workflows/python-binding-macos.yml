@@ -78,7 +78,7 @@ jobs:
             -DWITH_RENDERING_UNITTESTS=OFF
 
       - name: Build application and tests
-        run: cmake --build build --target tinyspline librecad lcunittest --parallel 3
+        run: cmake --build build --target tinyspline librecad lcunittest lcagentd --parallel 3
 
       - name: Require Python binding regression suites
         shell: bash
@@ -107,6 +107,11 @@ jobs:
             'ToolbarButtonTest.'
             'PyGuiBridgeTest.'
             'MenuEntriesTest.'
+            'AgentSmokeTest.'
+            'AgentErrorTest.'
+            'AgentRoundtripTest.'
+            'AgentConcurrencyTest.'
+            'AgentMcpStdioTest.'
           )
           required_suite_args=()
           for suite in "${required_suites[@]}"; do
@@ -114,12 +119,16 @@ jobs:
           done
           QT_QPA_PLATFORM=offscreen "$PYTHON_EXECUTABLE" scripts/run_required_gtests.py \
             --binary "$test_binary" \
-            --filter='PythonFixture.*:PythonRuntime.*:ParityTest.*:ScriptValueRoundTrip.*:ScriptCallbackInvoke.*:ScriptCallbackEquality.*:ScriptCallbackLifecycle.*:ScriptObject.*:EventBus.*:LuaCustomEntityManager.*:ScriptCustomEntity.*:ScriptCustomEntityBuilder.*:CustomEntityDxfRoundTrip.*:ScriptCustomEntityLuaRegistration.*:DwgImportTest.*:PersistenceTest.*:ScriptDockTest.*:MWindowTest.*:ToolbarButtonTest.*:PyGuiBridgeTest.*:MenuEntriesTest.*' \
+            --filter='PythonFixture.*:PythonRuntime.*:ParityTest.*:ScriptValueRoundTrip.*:ScriptCallbackInvoke.*:ScriptCallbackEquality.*:ScriptCallbackLifecycle.*:ScriptObject.*:EventBus.*:LuaCustomEntityManager.*:ScriptCustomEntity.*:ScriptCustomEntityBuilder.*:CustomEntityDxfRoundTrip.*:ScriptCustomEntityLuaRegistration.*:DwgImportTest.*:PersistenceTest.*:ScriptDockTest.*:MWindowTest.*:ToolbarButtonTest.*:PyGuiBridgeTest.*:MenuEntriesTest.*:AgentSmokeTest.*:AgentErrorTest.*:AgentRoundtripTest.*:AgentConcurrencyTest.*:AgentMcpStdioTest.*' \
             "${required_suite_args[@]}" 2>&1 | tee build/python-required-tests.log
           QT_QPA_PLATFORM=offscreen "$PYTHON_EXECUTABLE" scripts/run_required_gtests.py \
             --binary "$test_binary" \
             --filter='LuaRuntimeTest.*' \
             --require-suite 'LuaRuntimeTest.' 2>&1 | tee build/lua-required-tests.log
+          test -x "$GITHUB_WORKSPACE/build/bin/lcagentd"
+          "$GITHUB_WORKSPACE/build/bin/lcagentd" --help >/tmp/lcagentd-help-stdout.txt 2>/tmp/lcagentd-help-stderr.txt
+          test ! -s /tmp/lcagentd-help-stdout.txt
+          grep -q lcagentd /tmp/lcagentd-help-stderr.txt
 
       - name: Require persistence parity and settings regressions
         shell: bash

@@ -463,6 +463,29 @@ std::string LCPython::runString(const char* code, PyNamespace& ns) {
     return {};
 }
 
+LCPythonRunResult LCPython::runStringEx(const char* code, PyNamespace& ns) {
+    py::gil_scoped_acquire gil;
+    LCPythonRunResult result;
+    try {
+        py::exec(code, ns.dict());
+        result.ok = true;
+    } catch (py::error_already_set& e) {
+        result.ok = false;
+        result.traceback = std::string(e.what());
+        try {
+            result.error_type = py::str(e.type().attr("__name__"));
+        } catch (...) {
+            result.error_type = "PythonError";
+        }
+        try {
+            result.message = py::str(e.value());
+        } catch (...) {
+            result.message = result.traceback;
+        }
+    }
+    return result;
+}
+
 std::string LCPython::runFile(const char* path, PyNamespace& ns) {
     py::gil_scoped_acquire gil;
     try {

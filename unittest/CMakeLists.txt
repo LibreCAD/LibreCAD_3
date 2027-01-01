@@ -139,6 +139,11 @@ if(WITH_PYTHONSCRIPT)
         python/demoscript_test.cpp
         python/parity_test.cpp             # Phase 2 slice 2.4 parity dump
         python/python_runtime_test.cpp     # isolated selected-provider startup
+        python/agent_smoke_test.cpp
+        python/agent_error_test.cpp
+        python/agent_roundtrip_test.cpp
+        python/agent_concurrency_test.cpp
+        python/agent_mcp_stdio_test.cpp
         scripting/scriptcallback_test.cpp  # Phase 4 slice 4.1
         scripting/scriptobject_test.cpp    # Phase 4 slice 4.1 follow-on
         scripting/eventbus_test.cpp        # Phase 4 slice 4.1 follow-on
@@ -153,10 +158,6 @@ if(WITH_PYTHONSCRIPT)
         # 5.5 that Homebrew defaults to — see the GC-constant mapping in the
         # top-level CMakeLists.txt.
         scripting/customentitymanager_test.cpp
-        # Lua-side parity for the persistence result types (phase 2
-        # bind-new-persistence-api). Same requirements: lcluascript, kaguya
-        # and a real Lua runtime.
-        scripting/luapersistence_test.cpp
         scripting/luatextbuilder_test.cpp
         # The Lua createActions/actions operations: the typed-text decoding
         # that makes MTextOperations more than a copy of TextOperations, plus
@@ -174,6 +175,7 @@ if(WITH_PYTHONSCRIPT)
     add_compile_definitions(LCUILUA_SOURCE_DIR="${CMAKE_SOURCE_DIR}/lcUILua")
     add_compile_definitions(LCUI_SOURCE_DIR="${CMAKE_SOURCE_DIR}/lcUI")
     include_directories("${CMAKE_SOURCE_DIR}/lcadpythonscript")
+    include_directories("${CMAKE_CURRENT_SOURCE_DIR}/python")
     include_directories("${CMAKE_SOURCE_DIR}/lcadluascript")  # Phase 6 PR-6.1 — kaguya-fronted headers
     include_directories("${CMAKE_SOURCE_DIR}/third_party/kaguya/include")  # Phase 6 PR-6.1
     include_directories("${CMAKE_SOURCE_DIR}")   # for <lcscripting/...>
@@ -183,6 +185,11 @@ if(WITH_PYTHONSCRIPT)
     # options are on (test needs `lc.persistence.File` + libdxfrw runtime).
     if(WITH_PERSISTENCE)
         list(APPEND src python/persistence_test.cpp)
+        # Lua-side parity for the persistence result types (phase 2
+        # bind-new-persistence-api). Same requirements: lcluascript, kaguya
+        # and a real Lua runtime. Persistence-OFF builds omit lc.persistence,
+        # so this source stays with the other persistence tests.
+        list(APPEND src scripting/luapersistence_test.cpp)
     endif()
 endif()
 
@@ -312,3 +319,11 @@ target_compile_options(lcunittest PRIVATE ${LIBDXFRW_KAGUYA_CSTDINT})
 target_compile_features(lcunittest PRIVATE cxx_std_17)
 target_link_libraries(lcunittest lckernel lcviewernoqt gtest ${EXTRA_LIBS}
     ${CMAKE_THREAD_LIBS_INIT} ${Boost_LIBRARIES} ${LUA_LIBRARIES})
+
+if(WITH_PYTHONSCRIPT AND TARGET lcagentd)
+    add_dependencies(lcunittest lcagent_build_tree lcagentd)
+    target_compile_definitions(lcunittest PRIVATE
+        LCAGENT_RUNTIME_DIR="${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+        LCAGENTD_EXECUTABLE="$<TARGET_FILE:lcagentd>"
+        LC_UNITTEST_RES_DIR="${CMAKE_SOURCE_DIR}/res")
+endif()

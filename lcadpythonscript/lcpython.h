@@ -38,6 +38,21 @@
 namespace lc {
 namespace python {
 
+/// Structured result of LCPython::runStringEx.  runString() stays unchanged
+/// for Lua-parity callers and existing tests.
+struct LCPythonRunResult {
+    bool ok = false;
+    std::string error_type;
+    std::string message;
+    std::string traceback;
+};
+
+} // namespace python
+} // namespace lc
+
+namespace lc {
+namespace python {
+
 /**
  * @brief Process-global Python interpreter singleton.
  *
@@ -148,6 +163,10 @@ public:
     /// exception's traceback text on error (Lua parity — never throws to the
     /// caller from this level).
     std::string runString(const char* code, PyNamespace& ns);
+
+    /// Execute @p code and capture type/message/traceback from
+    /// error_already_set.  Does not change runString()'s contract.
+    LCPythonRunResult runStringEx(const char* code, PyNamespace& ns);
 
     /// Execute the file at @p path.  Same return contract as runString().
     std::string runFile(const char* path, PyNamespace& ns);

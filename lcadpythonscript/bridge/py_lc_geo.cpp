@@ -349,6 +349,7 @@ void import_py_lc_geo_namespace(py::module_& m_geo) {
         .def("fitPoints",                  &lc::geo::Spline::fitPoints)
         .def("fitTolerance",               &lc::geo::Spline::fitTolerance)
         .def("flags",                      &lc::geo::Spline::flags)
+        .def("weights",                    &lc::geo::Spline::weights)
         .def("knotPoints",                 &lc::geo::Spline::knotPoints)
         .def("nX",                         &lc::geo::Spline::nX)
         .def("nY",                         &lc::geo::Spline::nY)

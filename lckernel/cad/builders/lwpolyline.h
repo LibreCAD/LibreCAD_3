@@ -59,6 +59,16 @@ public:
 
     void setWidth(double width);
 
+    void setConstantWidth(double width);
+
+    void setElevation(double elevation);
+
+    void setThickness(double thickness);
+
+    void setClosed(bool closed);
+
+    void setExtrusionDirection(const geo::Coordinate& extrusionDirection);
+
     void removeVertex(int index);
 
     const std::vector<lc::builder::LWBuilderVertex>& getVertices();

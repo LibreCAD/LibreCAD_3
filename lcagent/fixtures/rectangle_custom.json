@@ -1,0 +1,14 @@
+{
+  "type": "CustomEntity",
+  "layer": "0",
+  "position": {"x": 1.0, "y": 2.0, "z": 0.0},
+  "displayBlock": "rectangle-storage",
+  "pluginName": "LC Plugin",
+  "entityName": "Rectangle",
+  "base": {"x": 1.0, "y": 2.0, "z": 0.0},
+  "params": {
+    "width": "10",
+    "height": "5"
+  },
+  "children": []
+}

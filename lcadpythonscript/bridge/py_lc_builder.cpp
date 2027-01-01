@@ -268,9 +268,20 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .def("setFitTolerance",    &lc::builder::SplineBuilder::setFitTolerance)
         .def("setFlags",           &lc::builder::SplineBuilder::setFlags)
         .def("setKnotPoints",      &lc::builder::SplineBuilder::setKnotPoints)
+        .def("setWeights",         &lc::builder::SplineBuilder::setWeights)
+        .def("weights",            &lc::builder::SplineBuilder::weights)
         .def("setNormalVector",    &lc::builder::SplineBuilder::setNormalVector)
         .def("setStartTangent",    &lc::builder::SplineBuilder::setStartTangent)
         .def("startTangent",       &lc::builder::SplineBuilder::startTangent);
+
+    py::class_<lc::builder::LWBuilderVertex>(m_builder, "LWBuilderVertex")
+        .def(py::init<lc::geo::Coordinate, double>())
+        .def(py::init<lc::geo::Coordinate, double, double, double, double>())
+        .def_readwrite("location",   &lc::builder::LWBuilderVertex::location)
+        .def_readwrite("bulge",      &lc::builder::LWBuilderVertex::bulge)
+        .def_readwrite("startWidth", &lc::builder::LWBuilderVertex::startWidth)
+        .def_readwrite("endWidth",   &lc::builder::LWBuilderVertex::endWidth)
+        .def_readwrite("hintAngle",  &lc::builder::LWBuilderVertex::hintAngle);
 
     py::class_<lc::builder::LWPolylineBuilder, lc::builder::CADEntityBuilder>(m_builder, "LWPolylineBuilder")
         .def(py::init<>())
@@ -281,7 +292,19 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .def("modifyLastVertexLine", &lc::builder::LWPolylineBuilder::modifyLastVertexLine)
         .def("removeVertex",         &lc::builder::LWPolylineBuilder::removeVertex)
         .def("getVertices",          &lc::builder::LWPolylineBuilder::getVertices)
+        .def("setVertices",          &lc::builder::LWPolylineBuilder::setVertices)
         .def("setWidth",             &lc::builder::LWPolylineBuilder::setWidth)
+        .def("setConstantWidth",     &lc::builder::LWPolylineBuilder::setConstantWidth)
+        .def("setElevation",         &lc::builder::LWPolylineBuilder::setElevation)
+        .def("setThickness",         &lc::builder::LWPolylineBuilder::setThickness)
+        .def("setClosed",            &lc::builder::LWPolylineBuilder::setClosed)
+        .def("setExtrusionDirection",&lc::builder::LWPolylineBuilder::setExtrusionDirection)
+        .def("extrusionDirection",   &lc::builder::LWPolylineBuilder::extrusionDirection)
+        .def("closed",               &lc::builder::LWPolylineBuilder::closed)
+        .def("width",                &lc::builder::LWPolylineBuilder::width)
+        .def("elevation",            &lc::builder::LWPolylineBuilder::elevation)
+        .def("thickness",            &lc::builder::LWPolylineBuilder::thickness)
+        .def("copy",                 &lc::builder::LWPolylineBuilder::copy)
         .def("build",                &lc::builder::LWPolylineBuilder::build);
 
     py::class_<lc::builder::InsertBuilder, lc::builder::CADEntityBuilder>(m_builder, "InsertBuilder")
@@ -437,7 +460,15 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .def("bold", &lc::builder::MTextBuilder::bold)
         .def("setBold", &lc::builder::MTextBuilder::setBold)
         .def("italic", &lc::builder::MTextBuilder::italic)
-        .def("setItalic", &lc::builder::MTextBuilder::setItalic);
+        .def("setItalic", &lc::builder::MTextBuilder::setItalic)
+        .def("width", &lc::builder::MTextBuilder::width)
+        .def("setWidth", &lc::builder::MTextBuilder::setWidth)
+        .def("mtextDrawingDirection", &lc::builder::MTextBuilder::mtextDrawingDirection)
+        .def("setMTextDrawingDirection", &lc::builder::MTextBuilder::setMTextDrawingDirection)
+        .def("lineSpacingFactor", &lc::builder::MTextBuilder::lineSpacingFactor)
+        .def("setLineSpacingFactor", &lc::builder::MTextBuilder::setLineSpacingFactor)
+        .def("lineSpacingStyle", &lc::builder::MTextBuilder::lineSpacingStyle)
+        .def("setLineSpacingStyle", &lc::builder::MTextBuilder::setLineSpacingStyle);
 
     // The alignment vocabulary itself. Without it a script can call
     // set_horizontal_align and has no name for what to pass.
@@ -460,6 +491,28 @@ void import_py_lc_builder_namespace(py::module_& m_builder) {
         .value("NoneDirection", lc::TextConst::None)
         .value("Backward", lc::TextConst::Backward)
         .value("UpsideDown", lc::TextConst::UpsideDown)
+        .export_values();
+    // Dimension.attachmentPoint / lineSpacingStyle return these enums. Without
+    // the binding, Python serialization cannot convert the return value.
+    py::enum_<lc::TextConst::AttachmentPoint>(textConst, "AttachmentPoint")
+        .value("Top_left", lc::TextConst::Top_left)
+        .value("Top_center", lc::TextConst::Top_center)
+        .value("Top_right", lc::TextConst::Top_right)
+        .value("Middle_left", lc::TextConst::Middle_left)
+        .value("Middle_center", lc::TextConst::Middle_center)
+        .value("Middle_right", lc::TextConst::Middle_right)
+        .value("Bottom_left", lc::TextConst::Bottom_left)
+        .value("Bottom_center", lc::TextConst::Bottom_center)
+        .value("Bottom_right", lc::TextConst::Bottom_right)
+        .export_values();
+    py::enum_<lc::TextConst::LineSpacingStyle>(textConst, "LineSpacingStyle")
+        .value("AtLeast", lc::TextConst::AtLeast)
+        .value("Exact", lc::TextConst::Exact)
+        .export_values();
+    py::enum_<lc::TextConst::MTextDrawingDirection>(textConst, "MTextDrawingDirection")
+        .value("LeftToRight", lc::TextConst::MTextDrawingDirection::LeftToRight)
+        .value("TopToBottom", lc::TextConst::MTextDrawingDirection::TopToBottom)
+        .value("ByStyle", lc::TextConst::MTextDrawingDirection::ByStyle)
         .export_values();
 }
 

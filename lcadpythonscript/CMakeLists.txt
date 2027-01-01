@@ -380,3 +380,9 @@ endif()
 
 collect_lib("lcpythonscript")
 install_headers("${CMAKE_CURRENT_LIST_DIR}")
+
+# Editor stubs for the embedded `lc` module. They do not make `import lc`
+# work on a stock interpreter.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/stubs/"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/librecad/lc-stubs"
+    PATTERN "__pycache__" EXCLUDE)
