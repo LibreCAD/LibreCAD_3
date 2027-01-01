@@ -54,6 +54,27 @@ struct AgentSession {
         ns.set("lcagent_unrestricted", false);
     }
 
+    ~AgentSession() {
+        // Insert entities keep a Document shared_ptr, and the document stores
+        // those inserts. Drop runtime refs, undo history, and entities so the
+        // document can leave DocumentList before later GUI plugin replay.
+        python.runString(
+            "import sys\n"
+            "runtime = sys.modules.get('lcagent.runtime')\n"
+            "if runtime is not None and hasattr(runtime, 'release_host_state'):\n"
+            "    runtime.release_host_state()\n",
+            ns);
+        if (undo) {
+            undo->removeUndoables();
+        }
+        if (document) {
+            const auto entities = document->entityContainer().asVector();
+            for (const auto& entity : entities) {
+                document->removeEntity(entity);
+            }
+        }
+    }
+
     std::string injectAndImport() {
         return python.runString(
             "import sys\n"

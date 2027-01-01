@@ -79,9 +79,8 @@ def list_operations() -> List[Dict[str, Any]]:
 
 
 def gui_available() -> bool:
-    try:
-        import lcgui  # noqa: F401
+    # Discovery must not import lcgui: that module pulls in Qt and, inside
+    # lcunittest, would run before QApplication and plugin bootstrap.
+    import importlib.util
 
-        return True
-    except ImportError:
-        return False
+    return importlib.util.find_spec("lcgui") is not None

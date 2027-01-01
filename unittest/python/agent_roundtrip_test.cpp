@@ -4,6 +4,8 @@
 
 #include "agent_test_support.h"
 
+#include <cad/storage/documentlist.h>
+
 TEST(AgentRoundtripTest, CreatableTypesPreserveGeometryAndIds) {
     lc::agent_test::AgentSession session;
     ASSERT_EQ(session.injectAndImport(), "");
@@ -169,10 +171,11 @@ except LcUnsupportedEntity:
 assert raised
 
 from lcagent.schema import manifest
+import importlib.util
 live = manifest()
 assert 'Line' in live['entities']
 assert live['gates']['python'] is True
-assert live['gates']['gui'] is False
+assert live['gates']['gui'] is (importlib.util.find_spec('lcgui') is not None)
 )PY";
     const std::string err = session.python.runString(script.c_str(), session.ns);
     ASSERT_EQ(err, "") << err;
@@ -197,4 +200,26 @@ assert payload['pluginName'] == 'LC Plugin'
 assert payload['params']['width'] == '10'
 )PY";
     ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, CustomEntitySessionDoesNotLeaveWaitingInserts) {
+    {
+        lc::agent_test::AgentSession session;
+        ASSERT_EQ(session.injectAndImport(), "");
+        const std::string script = R"PY(
+layer = document.layerByName('0')
+storage = lc.meta.CustomEntityStorage('LC Plugin', 'Rectangle',
+    lc.geo.Coordinate(1.0, 2.0), {'width': '10', 'height': '5'})
+lc.operation.AddBlock.new(document, storage).execute()
+b = lc.builder.InsertBuilder(); b.setLayer(layer); b.setDocument(document)
+b.setCoordinate(lc.geo.Coordinate(1.0, 2.0)); b.setDisplayBlock(storage)
+entity = b.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(entity); eb.execute()
+assert len(document.waitingCustomEntities('LC Plugin')) == 1
+)PY";
+        ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+    }
+    EXPECT_TRUE(lc::storage::DocumentList::getInstance()
+                    .waitingCustomEntities("LC Plugin")
+                    .empty());
 }

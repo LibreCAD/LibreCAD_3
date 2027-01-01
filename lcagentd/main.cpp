@@ -32,9 +32,12 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <io.h>
+#include <fcntl.h>
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #include <limits.h>
+#include <unistd.h>
 #else
 #include <limits.h>
 #include <unistd.h>
@@ -140,6 +143,25 @@ void disconnectUndo(HostState& state) {
         &lc::storage::UndoManagerImpl::on_CommitProcessEvent>(state.undoManager.get());
 }
 
+// Persistence and Boost.Log write diagnostics to the process stdout. MCP
+// requires that stream to carry only JSON-RPC, so keep a private copy of the
+// original stdout for protocol writes and point fd 1 at stderr.
+int isolateProtocolStdout() {
+#ifdef _WIN32
+    const int protocolFd = _dup(_fileno(stdout));
+    if (protocolFd < 0 || _dup2(_fileno(stderr), _fileno(stdout)) < 0) {
+        return -1;
+    }
+    return protocolFd;
+#else
+    const int protocolFd = dup(STDOUT_FILENO);
+    if (protocolFd < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0) {
+        return -1;
+    }
+    return protocolFd;
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -175,6 +197,12 @@ int main(int argc, char** argv) {
         roots.push_back(fs::current_path().string());
     }
 
+    const int protocolFd = isolateProtocolStdout();
+    if (protocolFd < 0) {
+        std::cerr << "lcagentd: could not isolate MCP stdout from diagnostics\n";
+        return 2;
+    }
+
     const std::string appDir = executableDirectory(argv[0]);
     try {
         lc::python::PythonInit::configureForApplication(appDir);
@@ -198,6 +226,7 @@ int main(int argc, char** argv) {
     ns.set("undo_manager", state.undoManager);
     ns.set("lcagent_roots", roots);
     ns.set("lcagent_unrestricted", unrestricted);
+    ns.set("lcagent_stdout_fd", protocolFd);
 
     // cpp_function allocates Python objects; the interpreter is in the
     // permanent GIL-release state after initialize(), so construct it under
@@ -233,6 +262,8 @@ int main(int argc, char** argv) {
     }
 
     const char* boot = R"PY(
+import os, sys
+sys.stdout = os.fdopen(int(lcagent_stdout_fd), "w", buffering=1, closefd=False)
 import lcagent.runtime as _lcagent_runtime
 _lcagent_runtime._HOST_NAMESPACE = {
     "document": document,

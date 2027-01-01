@@ -134,8 +134,14 @@ TEST(AgentMcpStdioTest, StdioSessionCreatesSnapshotsAndRejectsEscapes) {
     send(std::string("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"save_document\",\"arguments\":{\"path\":\"")
          + jsonEscape(dxf.string()) + "\"}}}");
     const std::string saved = recv();
+    EXPECT_EQ(saved.empty() ? ' ' : saved[0], '{') << saved;
     EXPECT_EQ(saved.find("\"isError\":true"), std::string::npos) << saved;
     EXPECT_TRUE(boost::filesystem::exists(dxf));
+    send(R"({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"load_document","arguments":{"path":"roundtrip.dxf"}}})");
+    const std::string loaded = recv();
+    EXPECT_EQ(loaded.empty() ? ' ' : loaded[0], '{') << loaded;
+    EXPECT_EQ(loaded.find("\"isError\":true"), std::string::npos) << loaded;
+    EXPECT_NE(loaded.find("Line"), std::string::npos) << loaded;
 #else
     send(R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"save_document","arguments":{"path":"out.dxf"}}})");
     const std::string gated = recv();
@@ -143,8 +149,12 @@ TEST(AgentMcpStdioTest, StdioSessionCreatesSnapshotsAndRejectsEscapes) {
 #endif
 
     // stdout must stay JSON-RPC: every received line started with '{'.
-    EXPECT_EQ(init[0], '{');
-    EXPECT_EQ(tools[0], '{');
+    EXPECT_EQ(init.empty() ? ' ' : init[0], '{');
+    EXPECT_EQ(tools.empty() ? ' ' : tools[0], '{');
+    EXPECT_EQ(created.empty() ? ' ' : created[0], '{') << created;
+    EXPECT_EQ(snap.empty() ? ' ' : snap[0], '{') << snap;
+    EXPECT_EQ(restored.empty() ? ' ' : restored[0], '{') << restored;
+    EXPECT_EQ(denied.empty() ? ' ' : denied[0], '{') << denied;
 
     close(inPipe[1]);
     fclose(out);

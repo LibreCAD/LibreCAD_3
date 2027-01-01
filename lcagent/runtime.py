@@ -72,6 +72,12 @@ def configure_from_host_globals(namespace: Optional[Dict[str, Any]] = None) -> N
     )
 
 
+def release_host_state() -> None:
+    """Drop process-global document/undo refs so a finished host can tear down."""
+    _STATE["document"] = None
+    _STATE["undo_manager"] = None
+
+
 def current_document() -> Any:
     document = _STATE.get("document")
     if document is None:

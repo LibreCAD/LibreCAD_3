@@ -179,13 +179,19 @@ def tool_load_document(arguments: Optional[Dict[str, Any]] = None) -> Dict[str, 
     path = resolve_sandboxed_path(str(args.get("path", "")), must_exist=True)
     storage = lc.storage.StorageManagerImpl()
     document = lc.storage.DocumentImpl(storage)
-    set_document(document)
-    opened = lc.persistence.File.open(
+    result = lc.persistence.File.importFile(
         document, path, lc.persistence.File.Library.LIBDXFRW
     )
+    if not result.ok and result.entitiesDelivered == 0:
+        raise LcOperationError(
+            "Failed to open document",
+            data={"path": path, "diagnostics": [d.code for d in result.diagnostics]},
+        )
+    set_document(document)
     return {
         "path": path,
-        "opened": opened is not None,
+        "opened": True,
+        "partial": bool(result.partial),
         "snapshot": snapshot(document),
     }
 
