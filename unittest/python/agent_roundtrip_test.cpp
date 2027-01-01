@@ -4,6 +4,7 @@
 
 #include "agent_test_support.h"
 
+#include <cad/primitive/image.h>
 #include <cad/storage/documentlist.h>
 
 TEST(AgentRoundtripTest, CreatableTypesPreserveGeometryAndIds) {
@@ -129,9 +130,18 @@ def insert_entity():
     b.setDocument(document); b.setCoordinate(lc.geo.Coordinate(5.0, 5.0))
     b.setDisplayBlock(block); return b.build()
 
+storage = lc.meta.CustomEntityStorage('LC Plugin', 'Rectangle',
+    lc.geo.Coordinate(1.0, 2.0), {'width': '10', 'height': '5'})
+lc.operation.AddBlock.new(document, storage).execute()
+
+def custom_entity():
+    b = lc.builder.InsertBuilder(); b.setLayer(layer)
+    b.setDocument(document); b.setCoordinate(lc.geo.Coordinate(1.0, 2.0))
+    b.setDisplayBlock(storage); return b.build()
+
 makers = [line, circle, arc, point, ellipse, lwpolyline, spline, text, mtext,
           dim_aligned, dim_linear, dim_angular, dim_diametric, dim_radial,
-          dim_ordinate, insert_entity]
+          dim_ordinate, insert_entity, custom_entity]
 originals = [insert(maker()) for maker in makers]
 
 # Spline reconstruction must succeed even when a spec omits flags.
@@ -144,15 +154,63 @@ ids = [e.id() for e in originals]
 restore(snap, document)
 view = DocumentView(document)
 assert len(view.list_entities()) == len(originals)
+
+def _close(a, b):
+    return abs(float(a) - float(b)) < 1e-9
+
+def _coord_close(a, b):
+    return _close(a.get('x', 0.0), b.get('x', 0.0)) and _close(a.get('y', 0.0), b.get('y', 0.0)) and _close(a.get('z', 0.0), b.get('z', 0.0))
+
+GEOMETRY_FIELDS = {
+    'CustomEntity': ('position', 'displayBlock', 'pluginName', 'entityName', 'params'),
+    'Line': ('start', 'end'),
+    'Circle': ('center', 'radius'),
+    'Arc': ('center', 'radius', 'startAngle', 'endAngle', 'CCW'),
+    'Point': ('coordinate',),
+    'Ellipse': ('center', 'majorP', 'minorRadius', 'startAngle', 'endAngle', 'isReversed'),
+    'LWPolyline': ('vertices', 'closed', 'width', 'elevation', 'thickness'),
+    'Spline': ('degree', 'closed', 'controlPoints', 'knotPoints', 'fitPoints'),
+    'Text': ('insertionPoint', 'text', 'height', 'angle'),
+    'MText': ('insertionPoint', 'text', 'height', 'angle'),
+    'DimAligned': ('definitionPoint', 'definitionPoint2', 'definitionPoint3', 'middleOfText'),
+    'DimLinear': ('definitionPoint', 'definitionPoint2', 'definitionPoint3', 'middleOfText', 'angle', 'oblique'),
+    'DimAngular': ('defLine11', 'defLine12', 'defLine21', 'defLine22', 'middleOfText'),
+    'DimDiametric': ('definitionPoint', 'definitionPoint2', 'middleOfText', 'leader'),
+    'DimRadial': ('definitionPoint', 'definitionPoint2', 'middleOfText', 'leader'),
+    'DimOrdinate': ('definitionPoint', 'featurePoint', 'leaderEndPoint', 'middleOfText', 'xType'),
+    'Insert': ('position', 'displayBlock'),
+}
+
+def _assert_field(before, after, key):
+    left = before[key]
+    right = after[key]
+    if isinstance(left, dict) and 'x' in left:
+        assert _coord_close(left, right), (key, left, right)
+    elif isinstance(left, list):
+        assert len(left) == len(right), key
+        for item_a, item_b in zip(left, right):
+            if isinstance(item_a, dict) and 'location' in item_a:
+                assert _coord_close(item_a['location'], item_b['location'])
+                assert _close(item_a.get('bulge', 0.0), item_b.get('bulge', 0.0))
+            elif isinstance(item_a, dict) and 'x' in item_a:
+                assert _coord_close(item_a, item_b)
+            elif isinstance(item_a, (int, float)):
+                assert _close(item_a, item_b)
+            else:
+                assert item_a == item_b
+    elif isinstance(left, float) or isinstance(right, float):
+        assert _close(left, right), (key, left, right)
+    else:
+        assert left == right, (key, left, right)
+
 for entity_id, original in zip(ids, originals):
     rebuilt = view.get_by_id(entity_id)
     before = to_json(original, document)
     after = to_json(rebuilt, document)
     assert before['type'] == after['type']
     assert before['layer'] == after['layer']
-    bb1 = original.boundingBox(); bb2 = rebuilt.boundingBox()
-    assert abs(bb1.minP().x() - bb2.minP().x()) < 1e-6
-    assert abs(bb1.maxP().y() - bb2.maxP().y()) < 1e-6
+    for key in GEOMETRY_FIELDS[before['type']]:
+        _assert_field(before, after, key)
 
 # Image serialization is read-only and must not throw if constructed... skip
 # construction because Image has no builder. Unsupported from_json:
@@ -609,6 +667,12 @@ found = tool_get_entity({'id': int(child.id())})
 assert found['id'] == int(child.id())
 queried = tool_query_entities({'id': int(child.id())})
 assert queried['count'] == 1
+unfiltered = tool_query_entities({})
+assert any(item['id'] == int(child.id()) for item in unfiltered['entities'])
+listed = handle_request({'jsonrpc': '2.0', 'id': 11, 'method': 'resources/list', 'params': {}})
+uris = [item['uri'] for item in listed['result']['resources']]
+assert 'lcagent://entity/<id>' in uris
+assert ('lcagent://entity/%d' % int(child.id())) in uris
 resource = handle_request({'jsonrpc': '2.0', 'id': 1, 'method': 'resources/read', 'params': {'uri': 'lcagent://entity/%d' % int(child.id())}})
 assert 'error' not in resource
 missing = handle_request({'jsonrpc': '2.0', 'id': 2, 'method': 'resources/read', 'params': {'uri': 'lcagent://entity/999999'}})
@@ -640,6 +704,12 @@ found = tool_get_entity({'id': int(child.id())})
 assert found['id'] == int(child.id())
 queried = tool_query_entities({'id': int(child.id())})
 assert queried['count'] == 1
+unfiltered = tool_query_entities({})
+assert any(item['id'] == int(child.id()) for item in unfiltered['entities'])
+listed = handle_request({'jsonrpc': '2.0', 'id': 11, 'method': 'resources/list', 'params': {}})
+uris = [item['uri'] for item in listed['result']['resources']]
+assert 'lcagent://entity/<id>' in uris
+assert ('lcagent://entity/%d' % int(child.id())) in uris
 resource = handle_request({'jsonrpc': '2.0', 'id': 1, 'method': 'resources/read', 'params': {'uri': 'lcagent://entity/%d' % int(child.id())}})
 assert 'error' not in resource
 missing = handle_request({'jsonrpc': '2.0', 'id': 2, 'method': 'resources/read', 'params': {'uri': 'lcagent://entity/999999'}})
@@ -650,14 +720,341 @@ assert 'traceback' not in missing['error']['data'].get('data', {})
     ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
 }
 
+TEST(AgentRoundtripTest, KeepUnsupportedRequiresMatchingLiveType) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+from lcagent.errors import LcUnsupportedEntity
+from lcagent.serialize import to_json
+
+layer = document.layerByName('0')
+b = lc.builder.LineBuilder(); b.setLayer(layer)
+b.setStartPoint(lc.geo.Coordinate(0.0, 0.0)); b.setEndPoint(lc.geo.Coordinate(1.0, 0.0))
+line = b.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(line); eb.execute()
+before = snapshot(document)
+
+raised = False
+try:
+    keep = dict(before)
+    keep['entities'] = [{'type': 'Hatch', 'id': int(line.id()), 'unsupported': True}]
+    restore(keep, document)
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+assert to_json(document.entityByID(int(line.id())), document)['type'] == 'Line'
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+    lc::agent_test::AgentSession image_session;
+    ASSERT_EQ(image_session.injectAndImport(), "");
+    const auto layer = image_session.document->layerByName("0");
+    ASSERT_NE(layer, nullptr);
+    const auto image = std::make_shared<lc::entity::Image>(
+        "agent-image",
+        lc::geo::Coordinate(0.0, 0.0),
+        lc::geo::Coordinate(1.0, 0.0),
+        lc::geo::Coordinate(0.0, 1.0),
+        1.0,
+        1.0,
+        50.0,
+        50.0,
+        0.0,
+        layer);
+    image_session.document->insertEntity(image);
+    const std::string image_script = R"PY(
+from lcagent.document import restore, snapshot
+from lcagent.errors import LcUnsupportedEntity
+from lcagent.serialize import to_json, entity_type_name
+
+images = [e for e in document.entityContainer().asVector(32767) if entity_type_name(e) == 'Image']
+assert images, 'expected a live Image'
+live = images[0]
+assert entity_type_name(live) == 'Image'
+raised = False
+try:
+    restore({
+        'layers': snapshot(document)['layers'],
+        'blocks': [], 'linePatterns': snapshot(document)['linePatterns'],
+        'entities': [{'type': 'Hatch', 'id': int(live.id()), 'unsupported': True, 'readOnly': True}],
+    }, document)
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+assert document.entityByID(int(live.id())) is not None
+assert to_json(document.entityByID(int(live.id())), document)['type'] == 'Image'
+
+# Matching Image type may keep the live serialize-only entity.
+kept = restore({
+    'layers': snapshot(document)['layers'],
+    'blocks': snapshot(document)['blocks'],
+    'linePatterns': snapshot(document)['linePatterns'],
+    'entities': [to_json(live, document)],
+}, document)
+assert any(item.get('id') == int(live.id()) for item in kept['entities'])
+)PY";
+    ASSERT_EQ(image_session.python.runString(image_script.c_str(), image_session.ns), "");
+}
+
+TEST(AgentRoundtripTest, MetaInfoRoundTripsBoundColorWidthAndPattern) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+from lcagent.serialize import to_json, from_json
+
+layer = document.layerByName('0')
+info = lc.meta.MetaInfo.new()
+info.add(lc.meta.MetaColorByValue(lc.Color(10, 20, 30, 255)))
+info.add(lc.meta.MetaLineWidthByValue(0.5))
+info.add(lc.meta.DxfLinePatternByValue('DASH', 'dash', [1.0, -1.0], 2.0))
+b = lc.builder.LineBuilder(); b.setLayer(layer); b.setMetaInfo(info)
+b.setStartPoint(lc.geo.Coordinate(0.0, 0.0)); b.setEndPoint(lc.geo.Coordinate(2.0, 0.0))
+line = b.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(line); eb.execute()
+payload = to_json(document.entityByID(int(line.id())), document)
+assert payload['metaInfo']['color']['r'] == 10
+assert abs(payload['metaInfo']['lineWidth']['width'] - 0.5) < 1e-9
+assert payload['metaInfo']['linePattern']['name'] == 'DASH'
+rebuilt = from_json(payload, document, insert=False)
+after = to_json(rebuilt, document)
+assert after['metaInfo']['color']['g'] == 20
+assert after['metaInfo']['linePattern']['path'] == [1.0, -1.0]
+snap = snapshot(document)
+restore(snap, document)
+restored = to_json(document.entityByID(int(line.id())), document)
+assert restored['metaInfo']['color']['b'] == 30
+assert abs(restored['metaInfo']['lineWidth']['width'] - 0.5) < 1e-9
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, RestoreReplacesExistingLayerBlockAndPatternProperties) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+from lcagent.errors import LcUnsupportedEntity
+
+pat = lc.builder.LinePatternBuilder()
+pat.setName('DASHED'); pat.setDescription('dash'); pat.addElement(1.0); pat.addElement(-1.0)
+pattern = pat.build()
+lc.operation.AddLinePattern.new(document, pattern).execute()
+layer = lc.meta.Layer('L1', lc.meta.MetaLineWidthByValue(1.0), lc.Color(255,255,255,255), pattern, False)
+lc.operation.AddLayer.new(document, layer).execute()
+block = lc.meta.Block('B1', lc.geo.Coordinate(0.0, 0.0, 0.0))
+lc.operation.AddBlock.new(document, block).execute()
+snap = snapshot(document)
+
+changed_pat = lc.builder.LinePatternBuilder()
+changed_pat.setName('DASHED'); changed_pat.setDescription('changed'); changed_pat.addElement(2.0); changed_pat.addElement(-2.0)
+lc.operation.ReplaceLinePattern.new(document, document.linePatternByName('DASHED'), changed_pat.build()).execute()
+changed_layer = lc.meta.Layer('L1', lc.meta.MetaLineWidthByValue(2.5), lc.Color(1,2,3,255), document.linePatternByName('DASHED'), True)
+lc.operation.ReplaceLayer.new(document, document.layerByName('L1'), changed_layer).execute()
+changed_block = lc.meta.Block('B1', lc.geo.Coordinate(9.0, 8.0, 0.0))
+lc.operation.ReplaceBlock.new(document, document.blockByName('B1'), changed_block).execute()
+
+restore(snap, document)
+restored_layer = document.layerByName('L1')
+assert restored_layer.isFrozen() is False
+assert restored_layer.color().redI() == 255
+assert abs(restored_layer.lineWidth().width() - 1.0) < 1e-9
+assert restored_layer.linePattern().name() == 'DASHED'
+assert restored_layer.linePattern().description() == 'dash'
+assert document.linePatternByName('DASHED').description() == 'dash'
+assert abs(document.blockByName('B1').base().x() - 0.0) < 1e-9
+
+before = snapshot(document)
+raised = False
+try:
+    bad = dict(before)
+    bad['layers'] = list(before['layers'])
+    bad['entities'] = [{'type': 'Hatch', 'id': 424242, 'unsupported': True}]
+    restore(bad, document)
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+assert document.layerByName('L1').color().redI() == 255
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, RestoreBindsRebuiltEntitiesToSnapshotMeta) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.document import snapshot, restore
+
+pat = lc.builder.LinePatternBuilder()
+pat.setName('DASHED'); pat.setDescription('dash'); pat.addElement(1.0); pat.addElement(-1.0)
+pattern = pat.build()
+lc.operation.AddLinePattern.new(document, pattern).execute()
+layer = lc.meta.Layer('L1', lc.meta.MetaLineWidthByValue(1.0), lc.Color(255,255,255,255), pattern, False)
+lc.operation.AddLayer.new(document, layer).execute()
+block = lc.meta.Block('B1', lc.geo.Coordinate(0.0, 0.0, 0.0))
+lc.operation.AddBlock.new(document, block).execute()
+b = lc.builder.LineBuilder(); b.setLayer(document.layerByName('L1'))
+b.setStartPoint(lc.geo.Coordinate(0.0, 0.0)); b.setEndPoint(lc.geo.Coordinate(1.0, 0.0))
+line = b.build()
+eb = lc.operation.EntityBuilder.new(document); eb.appendEntity(line); eb.execute()
+ib = lc.builder.InsertBuilder(); ib.setLayer(document.layerByName('0')); ib.setDocument(document)
+ib.setCoordinate(lc.geo.Coordinate(0.0, 0.0)); ib.setDisplayBlock(document.blockByName('B1'))
+insert = ib.build()
+eb2 = lc.operation.EntityBuilder.new(document); eb2.appendEntity(insert); eb2.execute()
+snap = snapshot(document)
+
+changed_pat = lc.builder.LinePatternBuilder()
+changed_pat.setName('DASHED'); changed_pat.setDescription('changed'); changed_pat.addElement(2.0); changed_pat.addElement(-2.0)
+lc.operation.ReplaceLinePattern.new(document, document.linePatternByName('DASHED'), changed_pat.build()).execute()
+changed_layer = lc.meta.Layer('L1', lc.meta.MetaLineWidthByValue(2.5), lc.Color(1,2,3,255), document.linePatternByName('DASHED'), True)
+lc.operation.ReplaceLayer.new(document, document.layerByName('L1'), changed_layer).execute()
+changed_block = lc.meta.Block('B1', lc.geo.Coordinate(9.0, 8.0, 0.0))
+lc.operation.ReplaceBlock.new(document, document.blockByName('B1'), changed_block).execute()
+pre_restore_insert_base = insert.displayBlock().base().x()
+
+restore(snap, document)
+restored_layer = document.layerByName('L1')
+restored_line = document.entityByID(int(line.id()))
+restored_insert = document.entityByID(int(insert.id()))
+assert restored_layer.color().redI() == 255, restored_layer.color().redI()
+assert restored_line.layer().color().redI() == 255, restored_line.layer().color().redI()
+assert restored_layer.linePattern().description() == 'dash', restored_layer.linePattern().description()
+assert restored_line.layer().linePattern().description() == 'dash', restored_line.layer().linePattern().description()
+assert abs(document.blockByName('B1').base().x() - 0.0) < 1e-9, document.blockByName('B1').base().x()
+assert abs(restored_insert.displayBlock().base().x() - 0.0) < 1e-9, restored_insert.displayBlock().base().x()
+undo_manager.undo()
+assert document.layerByName('L1').color().redI() == 1, document.layerByName('L1').color().redI()
+assert document.layerByName('L1').isFrozen() is True, document.layerByName('L1').isFrozen()
+assert document.linePatternByName('DASHED').description() == 'changed', document.linePatternByName('DASHED').description()
+assert abs(document.blockByName('B1').base().x() - 9.0) < 1e-9, document.blockByName('B1').base().x()
+assert document.entityByID(int(line.id())).layer().color().redI() == 1, document.entityByID(int(line.id())).layer().color().redI()
+# ReplaceBlock does not rewrite Insert.displayBlock, so undo restores the
+# pre-restore insert pointer rather than the live block table entry.
+assert abs(document.entityByID(int(insert.id())).displayBlock().base().x() - pre_restore_insert_base) < 1e-9, (
+    document.entityByID(int(insert.id())).displayBlock().base().x(), pre_restore_insert_base)
+
+fresh = lc.storage.DocumentImpl(lc.storage.StorageManagerImpl())
+restore(snap, fresh)
+fresh_line = fresh.entityByID(int(line.id()))
+assert fresh_line.layer().name() == 'L1', fresh_line.layer().name()
+assert fresh_line.layer().color().redI() == fresh.layerByName('L1').color().redI(), (
+    fresh_line.layer().color().redI(), fresh.layerByName('L1').color().redI())
+assert fresh_line.layer().linePattern().description() == 'dash', fresh_line.layer().linePattern().description()
+)PY";
+    const std::string err = session.python.runString(script.c_str(), session.ns);
+    ASSERT_EQ(err, "") << err;
+}
+
+TEST(AgentRoundtripTest, ModifyEntitiesMovesAndRemoves) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.tools import tool_create_entity, tool_modify_entities, tool_get_entity, tool_query_entities
+
+created = tool_create_entity({'entity': {
+    'type': 'Line', 'layer': '0',
+    'start': {'x': 0.0, 'y': 0.0, 'z': 0.0},
+    'end': {'x': 1.0, 'y': 0.0, 'z': 0.0},
+}})
+entity_id = int(created['id'])
+tool_modify_entities({'ids': [entity_id], 'operation': 'Move', 'offset': {'x': 3.0, 'y': 4.0, 'z': 0.0}})
+moved = tool_get_entity({'id': entity_id})
+assert abs(moved['start']['x'] - 3.0) < 1e-9
+assert abs(moved['start']['y'] - 4.0) < 1e-9
+tool_modify_entities({'ids': [entity_id], 'operation': 'Remove'})
+assert tool_query_entities({'id': entity_id})['count'] == 0
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, ManifestCreateSetMatchesCreateEntity) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+    const std::string script = R"PY(
+from lcagent.schema import manifest
+from lcagent.serialize import CREATE_TYPES
+from lcagent.tools import tool_create_entity
+from lcagent.errors import LcUnsupportedEntity
+
+live = manifest()
+assert live['entities']['ScriptCustomEntity']['create'] == 'no'
+assert live['createTypes'] == list(CREATE_TYPES)
+assert 'ScriptCustomEntity' not in live['createTypes']
+raised = False
+try:
+    tool_create_entity({'entity': {'type': 'ScriptCustomEntity', 'layer': '0'}})
+except LcUnsupportedEntity:
+    raised = True
+assert raised
+)PY";
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
+TEST(AgentRoundtripTest, UnknownSaveTypeIsRejected) {
+    lc::agent_test::AgentSession session;
+    ASSERT_EQ(session.injectAndImport(), "");
+#if USE_PERSISTENCE
+    const std::string script = R"PY(
+import os, tempfile
+from lcagent.errors import LcOperationError
+from lcagent.runtime import configure
+from lcagent.tools import tool_save_document
+
+root = tempfile.mkdtemp(prefix='agent-save-type-')
+configure(document=document, undo_manager=undo_manager, roots=[root], unrestricted=False)
+raised = False
+try:
+    tool_save_document({'path': os.path.join(root, 'out.dxf'), 'type': 'NOT_A_REAL_DXF_TYPE'})
+except LcOperationError as exc:
+    raised = True
+    payload = exc.to_dict()
+    assert payload['code'] == 'LcOperationError'
+    assert payload['data']['type'] == 'NOT_A_REAL_DXF_TYPE'
+assert raised
+assert not os.path.exists(os.path.join(root, 'out.dxf'))
+)PY";
+#else
+    const std::string script = R"PY(
+from lcagent.errors import LcPersistenceNotAvailable, LcPathDenied, LcOperationError
+from lcagent.tools import tool_save_document
+raised = False
+try:
+    tool_save_document({'path': 'out.dxf', 'type': 'NOT_A_REAL_DXF_TYPE'})
+except (LcPersistenceNotAvailable, LcPathDenied, LcOperationError):
+    raised = True
+assert raised
+)PY";
+#endif
+    ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
+}
+
 TEST(AgentRoundtripTest, InitializeReturnsSupportedProtocolVersion) {
     lc::agent_test::AgentSession session;
     ASSERT_EQ(session.injectAndImport(), "");
     const std::string script = R"PY(
-from lcagent.mcp_stdio import _initialize
+from lcagent.mcp_stdio import _initialize, _read_resource, _resources
+from lcagent.errors import LcNotFoundError
 from lcagent.schema import PROTOCOL_VERSION
+from lcagent.tools import tool_create_entity
 assert _initialize({'protocolVersion': '1999-01-01'})['protocolVersion'] == PROTOCOL_VERSION
 assert _initialize({'protocolVersion': PROTOCOL_VERSION})['protocolVersion'] == PROTOCOL_VERSION
+created = tool_create_entity({'entity': {
+    'type': 'Line', 'layer': '0',
+    'start': {'x': 0.0, 'y': 0.0, 'z': 0.0},
+    'end': {'x': 1.0, 'y': 0.0, 'z': 0.0},
+}})
+listed = _resources()['resources']
+uris = [item['uri'] for item in listed]
+assert 'lcagent://entity/<id>' in uris
+assert ('lcagent://entity/%d' % int(created['id'])) in uris
+raised = False
+try:
+    _read_resource('lcagent://entity/<id>')
+except LcNotFoundError:
+    raised = True
+assert raised
+payload = _read_resource('lcagent://entity/%d' % int(created['id']))
+assert str(created['id']) in payload['contents'][0]['text']
 )PY";
     ASSERT_EQ(session.python.runString(script.c_str(), session.ns), "");
 }

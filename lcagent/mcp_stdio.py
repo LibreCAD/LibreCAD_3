@@ -10,7 +10,7 @@ import json
 import sys
 from typing import Any, Dict, Optional
 
-from .document import snapshot
+from .document import DocumentView, snapshot
 from .errors import LcNotFoundError, LcOperationError, error_from_exception
 from .runtime import configure_from_host_globals, current_document, locked_call
 from .schema import PROTOCOL_VERSION, manifest
@@ -82,22 +82,42 @@ def _initialize(params: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _resources() -> Dict[str, Any]:
-    return {
-        "resources": [
-            {
-                "uri": "lcagent://schema",
-                "name": "schema",
-                "mimeType": "application/json",
-                "description": "Agent manifest and gate state",
-            },
-            {
-                "uri": "lcagent://document/current",
-                "name": "current-document",
-                "mimeType": "application/json",
-                "description": "Snapshot of the owned document",
-            },
-        ]
-    }
+    resources = [
+        {
+            "uri": "lcagent://schema",
+            "name": "schema",
+            "mimeType": "application/json",
+            "description": "Agent manifest and gate state",
+        },
+        {
+            "uri": "lcagent://document/current",
+            "name": "current-document",
+            "mimeType": "application/json",
+            "description": "Snapshot of the owned document",
+        },
+        {
+            "uri": "lcagent://entity/<id>",
+            "name": "entity-template",
+            "mimeType": "application/json",
+            "description": "One entity by kernel id, including block children",
+        },
+    ]
+    try:
+        document = current_document()
+    except Exception:
+        document = None
+    if document is not None:
+        for entity in DocumentView(document).list_all_entities():
+            entity_id = int(entity.id())
+            resources.append(
+                {
+                    "uri": "lcagent://entity/%d" % entity_id,
+                    "name": "entity-%d" % entity_id,
+                    "mimeType": "application/json",
+                    "description": "Entity %d" % entity_id,
+                }
+            )
+    return {"resources": resources}
 
 
 def _read_resource(uri: str) -> Dict[str, Any]:
@@ -106,7 +126,10 @@ def _read_resource(uri: str) -> Dict[str, Any]:
     elif uri == "lcagent://document/current":
         payload = snapshot(current_document())
     elif uri.startswith("lcagent://entity/"):
-        entity_id = int(uri.rsplit("/", 1)[-1])
+        token = uri.rsplit("/", 1)[-1]
+        if not token.isdigit():
+            raise LcNotFoundError("Entity not found", data={"uri": uri})
+        entity_id = int(token)
         document = current_document()
         if hasattr(document, "entityByID"):
             entity = document.entityByID(entity_id)

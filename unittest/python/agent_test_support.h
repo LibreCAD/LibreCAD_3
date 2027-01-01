@@ -52,6 +52,8 @@ struct AgentSession {
         python.setDocument(ns, document);
         ns.set("undo_manager", undo);
         ns.set("lcagent_parent", runtimeDir());
+        const auto sourceRoot = boost::filesystem::path(LC_UNITTEST_RES_DIR).parent_path();
+        ns.set("lc_stubs_dir", (sourceRoot / "lcadpythonscript" / "stubs").string());
         const std::string temp = boost::filesystem::temp_directory_path().string();
         std::vector<std::string> roots{temp};
         ns.set("lcagent_roots", roots);

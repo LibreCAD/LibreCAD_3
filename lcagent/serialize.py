@@ -127,6 +127,125 @@ def _block_name(entity: Any) -> Optional[str]:
     return block.name()
 
 
+def _meta_lookup(entity: Any, name: str) -> Any:
+    if not hasattr(entity, "metaInfo"):
+        return None
+    try:
+        return entity.metaInfo(name)
+    except Exception:
+        return None
+
+
+def _meta_to_json(entity: Any) -> Optional[Dict[str, Any]]:
+    """Serialize bound entity meta that JSON can express.
+
+    Color, line width, and line pattern values that the Python bindings can
+    construct are recorded. Meta kinds the bindings cannot rebuild, such as
+    DxfLinePatternByBlock, are listed under ``unexpressed`` instead of being
+    dropped silently.
+    """
+    payload: Dict[str, Any] = {}
+    unexpressed: List[str] = []
+
+    color = _meta_lookup(entity, lc.meta.MetaColor.LCMETANAME())
+    if color is not None:
+        if isinstance(color, lc.meta.MetaColorByValue):
+            payload["color"] = {
+                "kind": "value",
+                "r": int(color.redI()),
+                "g": int(color.greenI()),
+                "b": int(color.blueI()),
+                "a": int(color.alphaI()),
+            }
+        elif isinstance(color, lc.meta.MetaColorByBlock):
+            payload["color"] = {"kind": "byBlock"}
+        else:
+            unexpressed.append("color")
+
+    width = _meta_lookup(entity, lc.meta.MetaLineWidth.LCMETANAME())
+    if width is not None:
+        if isinstance(width, lc.meta.MetaLineWidthByValue):
+            payload["lineWidth"] = {"kind": "value", "width": float(width.width())}
+        elif isinstance(width, lc.meta.MetaLineWidthByBlock):
+            payload["lineWidth"] = {"kind": "byBlock"}
+        else:
+            unexpressed.append("lineWidth")
+
+    pattern = _meta_lookup(entity, lc.meta.DxfLinePattern.LCMETANAME())
+    if pattern is not None:
+        by_block = getattr(lc.meta, "DxfLinePatternByBlock", None)
+        if isinstance(pattern, lc.meta.DxfLinePatternByValue):
+            payload["linePattern"] = {
+                "kind": "value",
+                "name": pattern.name(),
+                "description": pattern.description() if hasattr(pattern, "description") else "",
+                "path": [float(item) for item in pattern.path()] if hasattr(pattern, "path") else [],
+                "length": float(pattern.length()) if hasattr(pattern, "length") else 0.0,
+            }
+        elif by_block is not None and isinstance(pattern, by_block):
+            unexpressed.append("linePattern")
+        else:
+            unexpressed.append("linePattern")
+
+    if unexpressed:
+        payload["unexpressed"] = unexpressed
+    return payload or None
+
+
+def _meta_from_json(spec: Dict[str, Any]) -> Any:
+    meta_spec = spec.get("metaInfo")
+    if not meta_spec:
+        return None
+    if not isinstance(meta_spec, dict):
+        raise LcSerializationError("metaInfo must be an object")
+    info = lc.meta.MetaInfo.new()
+    color = meta_spec.get("color")
+    if isinstance(color, dict):
+        kind = color.get("kind", "value")
+        if kind == "byBlock":
+            info.add(lc.meta.MetaColorByBlock())
+        elif kind == "value":
+            info.add(
+                lc.meta.MetaColorByValue(
+                    lc.Color(
+                        int(color.get("r", 255)),
+                        int(color.get("g", 255)),
+                        int(color.get("b", 255)),
+                        int(color.get("a", 255)),
+                    )
+                )
+            )
+        else:
+            raise LcSerializationError("Unsupported meta color kind", data={"kind": kind})
+    width = meta_spec.get("lineWidth")
+    if isinstance(width, dict):
+        kind = width.get("kind", "value")
+        if kind == "byBlock":
+            info.add(lc.meta.MetaLineWidthByBlock())
+        elif kind == "value":
+            info.add(lc.meta.MetaLineWidthByValue(float(width.get("width", 1.0))))
+        else:
+            raise LcSerializationError("Unsupported meta line width kind", data={"kind": kind})
+    pattern = meta_spec.get("linePattern")
+    if isinstance(pattern, dict):
+        kind = pattern.get("kind", "value")
+        if kind == "value":
+            info.add(
+                lc.meta.DxfLinePatternByValue(
+                    str(pattern.get("name") or "CONTINUOUS"),
+                    str(pattern.get("description") or ""),
+                    [float(item) for item in pattern.get("path") or []],
+                    float(pattern.get("length", 0.0)),
+                )
+            )
+        else:
+            raise LcSerializationError(
+                "Line pattern meta kind cannot be reconstructed from JSON",
+                data={"kind": kind},
+            )
+    return info
+
+
 def _common_fields(entity: Any) -> Dict[str, Any]:
     payload = {
         "id": int(entity.id()),
@@ -136,6 +255,9 @@ def _common_fields(entity: Any) -> Dict[str, Any]:
     block = _block_name(entity)
     if block:
         payload["block"] = block
+    meta = _meta_to_json(entity)
+    if meta:
+        payload["metaInfo"] = meta
     return payload
 
 
@@ -324,17 +446,25 @@ def to_json(entity: Any, document: Any = None) -> Dict[str, Any]:
     return payload
 
 
-def _resolve_layer(document: Any, name: Optional[str]) -> Any:
+def _resolve_layer(document: Any, name: Optional[str], restore_meta: Any = None) -> Any:
     layer_name = name or "0"
+    if restore_meta is not None:
+        layer = restore_meta.layers.get(layer_name)
+        if layer is not None:
+            return layer
     layer = document.layerByName(layer_name)
     if layer is None:
         raise LcNotFoundError("Layer not found", data={"layer": layer_name})
     return layer
 
 
-def _resolve_block(document: Any, name: Optional[str]) -> Any:
+def _resolve_block(document: Any, name: Optional[str], restore_meta: Any = None) -> Any:
     if not name:
         return None
+    if restore_meta is not None:
+        block = restore_meta.blocks.get(str(name))
+        if block is not None:
+            return block
     if hasattr(document, "blockByName"):
         block = document.blockByName(name)
         if block is not None:
@@ -345,13 +475,21 @@ def _resolve_block(document: Any, name: Optional[str]) -> Any:
     raise LcNotFoundError("Block not found", data={"block": name})
 
 
-def _apply_common(builder: Any, spec: Dict[str, Any], document: Any) -> None:
-    builder.setLayer(_resolve_layer(document, spec.get("layer")))
+def _apply_common(
+    builder: Any,
+    spec: Dict[str, Any],
+    document: Any,
+    restore_meta: Any = None,
+) -> None:
+    builder.setLayer(_resolve_layer(document, spec.get("layer"), restore_meta))
     if spec.get("id") is not None:
         builder.setID(int(spec["id"]))
     block_name = spec.get("block")
     if block_name:
-        builder.setBlock(_resolve_block(document, block_name))
+        builder.setBlock(_resolve_block(document, block_name, restore_meta))
+    meta = _meta_from_json(spec)
+    if meta is not None:
+        builder.setMetaInfo(meta)
 
 
 def _apply_dimension(builder: Any, spec: Dict[str, Any]) -> None:
@@ -375,7 +513,7 @@ def _apply_dimension(builder: Any, spec: Dict[str, Any]) -> None:
         )
 
 
-def build_entity(spec: Dict[str, Any], document: Any) -> Any:
+def build_entity(spec: Dict[str, Any], document: Any, restore_meta: Any = None) -> Any:
     """Build an entity from JSON without inserting it into the document."""
     if not isinstance(spec, dict) or "type" not in spec:
         raise LcSerializationError("Entity spec must be an object with a type")
@@ -395,19 +533,19 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
     try:
         if type_name == "Line":
             builder = lc.builder.LineBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setStartPoint(coord_from_json(spec["start"]))
             builder.setEndPoint(coord_from_json(spec["end"]))
             return builder.build()
         if type_name == "Circle":
             builder = lc.builder.CircleBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setCenter(coord_from_json(spec["center"]))
             builder.setRadius(float(spec["radius"]))
             return builder.build()
         if type_name == "Arc":
             builder = lc.builder.ArcBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setCenter(coord_from_json(spec["center"]))
             builder.setRadius(float(spec["radius"]))
             builder.setStartAngle(float(spec["startAngle"]))
@@ -416,12 +554,12 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "Point":
             builder = lc.builder.PointBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setCoordinate(coord_from_json(spec.get("coordinate") or spec))
             return builder.build()
         if type_name == "Ellipse":
             builder = lc.builder.EllipseBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setCenter(coord_from_json(spec["center"]))
             builder.setMajorPoint(coord_from_json(spec["majorP"]))
             builder.setMinorRadius(float(spec["minorRadius"]))
@@ -431,7 +569,7 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "LWPolyline":
             builder = lc.builder.LWPolylineBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             vertices = spec.get("vertices") or []
             if not vertices:
                 raise LcSerializationError("LWPolyline requires vertices")
@@ -462,7 +600,7 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "Spline":
             builder = lc.builder.SplineBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setDegree(int(spec.get("degree", 3)))
             builder.setClosed(bool(spec.get("closed", False)))
             if "flags" in spec:
@@ -486,7 +624,7 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "Text":
             builder = lc.builder.TextBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setInsertionPoint(coord_from_json(spec["insertionPoint"]))
             builder.setTextValue(str(spec.get("text", "")))
             builder.setHeight(float(spec.get("height", 1.0)))
@@ -502,7 +640,7 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "MText":
             builder = lc.builder.MTextBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setInsertionPoint(coord_from_json(spec["insertionPoint"]))
             builder.setTextValue(str(spec.get("text", "")))
             builder.setHeight(float(spec.get("height", 1.0)))
@@ -544,14 +682,14 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "DimAligned":
             builder = lc.builder.DimAlignedBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             _apply_dimension(builder, spec)
             builder.setDefinitionPoint2(coord_from_json(spec["definitionPoint2"]))
             builder.setDefinitionPoint3(coord_from_json(spec["definitionPoint3"]))
             return builder.build()
         if type_name == "DimLinear":
             builder = lc.builder.DimLinearBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             _apply_dimension(builder, spec)
             builder.setDefinitionPoint2(coord_from_json(spec["definitionPoint2"]))
             builder.setDefinitionPoint3(coord_from_json(spec["definitionPoint3"]))
@@ -560,7 +698,7 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "DimAngular":
             builder = lc.builder.DimAngularBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             _apply_dimension(builder, spec)
             builder.setDefLine11(coord_from_json(spec["defLine11"]))
             builder.setDefLine12(coord_from_json(spec["defLine12"]))
@@ -569,21 +707,21 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "DimDiametric":
             builder = lc.builder.DimDiametricBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             _apply_dimension(builder, spec)
             builder.setDefinitionPoint2(coord_from_json(spec["definitionPoint2"]))
             builder.setLeader(float(spec.get("leader", 0.0)))
             return builder.build()
         if type_name == "DimRadial":
             builder = lc.builder.DimRadialBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             _apply_dimension(builder, spec)
             builder.setDefinitionPoint2(coord_from_json(spec["definitionPoint2"]))
             builder.setLeader(float(spec.get("leader", 0.0)))
             return builder.build()
         if type_name == "DimOrdinate":
             builder = lc.builder.DimOrdinateBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             _apply_dimension(builder, spec)
             builder.setFeaturePoint(coord_from_json(spec["featurePoint"]))
             builder.setLeaderEndPoint(coord_from_json(spec["leaderEndPoint"]))
@@ -591,19 +729,21 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
             return builder.build()
         if type_name == "Insert":
             builder = lc.builder.InsertBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setDocument(document)
             builder.setCoordinate(coord_from_json(spec["position"]))
-            builder.setDisplayBlock(_resolve_block(document, spec.get("displayBlock")))
+            builder.setDisplayBlock(
+                _resolve_block(document, spec.get("displayBlock"), restore_meta)
+            )
             return builder.build()
         if type_name in ("CustomEntity", "ScriptCustomEntity"):
             # Reconstructing script callbacks is a plugin concern. Without a
             # registered plugin the entity remains a storage-backed Insert.
             # Building stays side-effect free: callers that insert must first
             # ensure the storage block and any children.
-            storage = _resolve_custom_storage(document, spec)
+            storage = _resolve_custom_storage(document, spec, restore_meta)
             builder = lc.builder.InsertBuilder()
-            _apply_common(builder, spec, document)
+            _apply_common(builder, spec, document, restore_meta)
             builder.setDocument(document)
             builder.setCoordinate(coord_from_json(spec.get("position") or spec.get("base")))
             builder.setDisplayBlock(storage)
@@ -627,11 +767,13 @@ def build_entity(spec: Dict[str, Any], document: Any) -> Any:
     )
 
 
-def _resolve_custom_storage(document: Any, spec: Dict[str, Any]) -> Any:
+def _resolve_custom_storage(
+    document: Any, spec: Dict[str, Any], restore_meta: Any = None
+) -> Any:
     block_name = spec.get("displayBlock")
     if block_name:
         try:
-            return _resolve_block(document, block_name)
+            return _resolve_block(document, block_name, restore_meta)
         except LcNotFoundError:
             pass
     return _custom_storage(spec)

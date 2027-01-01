@@ -8,23 +8,47 @@ TEST(AgentConcurrencyTest, OverlappingToolCallsStaySerialized) {
     lc::agent_test::AgentSession session;
     ASSERT_EQ(session.injectAndImport(), "");
     const std::string script = R"PY(
-from lcagent.runtime import locked_call
-from lcagent.tools import tool_create_entity, tool_query_entities
+import threading
+from lcagent.mcp_stdio import handle_request
+from lcagent.tools import tool_query_entities
 
-def create_line(x):
-    return tool_create_entity({'entity': {
-        'type': 'Line', 'layer': '0',
-        'start': {'x': float(x), 'y': 0.0, 'z': 0.0},
-        'end': {'x': float(x) + 1.0, 'y': 1.0, 'z': 0.0},
-    }})
+barrier = threading.Barrier(2)
+results = [None, None]
+errors = []
 
-# v1 has no worker pool; overlapping client requests still complete through
-# the process lock. Drive two creates "without waiting" by queueing both
-# through the same lock the MCP server uses.
-first = locked_call(create_line, 0)
-second = locked_call(create_line, 2)
-assert first['type'] == 'Line'
-assert second['type'] == 'Line'
+def worker(index, x):
+    try:
+        barrier.wait(timeout=5)
+        results[index] = handle_request({
+            'jsonrpc': '2.0',
+            'id': index + 1,
+            'method': 'tools/call',
+            'params': {
+                'name': 'create_entity',
+                'arguments': {'entity': {
+                    'type': 'Line', 'layer': '0',
+                    'start': {'x': float(x), 'y': 0.0, 'z': 0.0},
+                    'end': {'x': float(x) + 1.0, 'y': 1.0, 'z': 0.0},
+                }},
+            },
+        })
+    except Exception as exc:
+        errors.append(exc)
+
+threads = [
+    threading.Thread(target=worker, args=(0, 0.0)),
+    threading.Thread(target=worker, args=(1, 2.0)),
+]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join(timeout=10)
+assert not errors, errors
+assert results[0] is not None and results[1] is not None
+assert results[0]['result']['isError'] is False
+assert results[1]['result']['isError'] is False
+assert results[0]['result']['structuredContent']['type'] == 'Line'
+assert results[1]['result']['structuredContent']['type'] == 'Line'
 counted = tool_query_entities({'type': 'Line'})
 assert counted['count'] == 2
 )PY";

@@ -60,7 +60,13 @@ TEST(AgentErrorTest, DistinctAgentErrorCodes) {
         "assert 'LcPersistenceNotAvailable' in codes\n"
         "ops = tools.tool_list_operations({})\n"
         "assert 'count' in ops and 'operations' in ops\n"
-        "assert ops['count'] == len(ops['operations'])\n",
+        "assert ops['count'] == len(ops['operations'])\n"
+        "from lcagent.schema import manifest\n"
+        "import importlib.util\n"
+        "assert ops['gui'] == manifest()['gates']['gui']\n"
+        "assert ops['gui'] is (importlib.util.find_spec('lcgui') is not None)\n"
+        "assert ops['count'] == 0\n"
+        "assert ops['operations'] == []\n",
         session.ns);
     ASSERT_EQ(err, "") << err;
 }

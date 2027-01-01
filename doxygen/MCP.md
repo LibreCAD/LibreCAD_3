@@ -1,131 +1,153 @@
 MCP / Agent Integration (Python API)
 ====================================
 
-Concise, self-contained reference for exposing LibreCAD 3's Python API to an
-external **Model-Context-Protocol (MCP) server** and LLM agent. This is a
-design reference only — the agent/MCP layer (`lcagent`) is *not yet
-implemented*; the gaps listed here are the work to be done.
+Reference for the shipped headless LibreCAD 3 MCP host. An external MCP
+client starts `lcagentd` and speaks newline-delimited JSON-RPC on stdio.
+The current implementation plan lives in `docs/python-api-mcp-agent-plan.md`.
+Launch, sandbox, and client-config notes live in `lcagent/README.md`.
 
-Status: **design reference / RFC.** No code. See "Gaps" for what must be
-built first.
+Status: **implemented.** Protocol revision `2025-11-25`. The host is a
+stdlib stdio server. It does not vendor an MCP SDK, run an asyncio worker,
+or expose `run_operation`.
 
 What the agent can drive
 -----------------------
 
-An MCP server would expose LibreCAD 3 as a set of **tools** (operations),
-**resources** (document/entity state as JSON), and **prompts** (canned
-tasks), speaking MCP JSON-RPC to a client (Claude Desktop, an in-app agent,
-etc.). The client never touches the kernel directly — it only issues tool
-calls that the server translates into kernel operations.
+`lcagentd` exposes LibreCAD 3 as a closed set of **tools**, **resources**,
+and **prompts**. The client never evaluates Python source. Kernel entities
+stay immutable; mutations go through builders and `lc.operation.*`
+transactions.
 
-The surface the agent can reach headlessly is the **Python `lc` module**
-plus document persistence:
+The surface the host can reach headlessly is the embedded Python `lc`
+module plus document persistence when `WITH_PERSISTENCE` is ON:
 
 | Area | `lc.*` namespace | MCP role | Availability |
 |------|------------------|----------|--------------|
-| Geometry | `lc.geo` (Coordinate, Area, Arc, ...) | build/inspect inputs | always (Python) |
-| Entities | `lc.entity` (Line, Circle, Arc, Ellipse, Spline, Dimension, Text, Insert, ...) | read/serialize | always (Python) |
-| Builders | `lc.builder` (LineBuilder, CircleBuilder, CustomEntityBuilder, ...) | create entities | always (Python) |
-| Storage | `lc.storage` (Document, StorageManager, EntityContainer) | query document | always (Python) |
-| Operations | `lc.operation` (EntityBuilder, AddBlock, Push, Remove, ...) | mutate (transacted) | always (Python) |
-| Events | `lc.event` (register / deregister) | interactive hooks | always (Python) |
-| Persistence | `lc.persistence` (File.open / File.save) | load/save DXF·DWG | `WITH_PERSISTENCE` |
+| Geometry | `lc.geo` | build/inspect inputs | always (Python) |
+| Entities | `lc.entity` | serialize / query | always (Python) |
+| Builders | `lc.builder` | create / reconstruct | always (Python) |
+| Storage | `lc.storage` | document lookup | always (Python) |
+| Operations | `lc.operation` | mutate (transacted) | always (Python) |
+| Persistence | `lc.persistence` (`File.importFile` / `File.save`) | load/save DXF | `WITH_PERSISTENCE` |
 
-Entity mutation is **always** through `lc.operation.*` transactions
-(`EntityBuilder` + `AddBlock` + `execute()`), because kernel entities are
-immutable (`shared_ptr<const T>` holder policy). Agents stage entities into
-builders and execute; they never mutate in place.
+Image and Hatch snapshot as read-only records. Reconstructing either type
+stays unsupported: Image has no builder, and Hatch is unbound in Python.
+Unbound Hatch objects appear as the nearest bound base, typically
+`CADEntity`.
 
-Critical architectural constraints
-----------------------------------
+Architectural constraints
+-------------------------
 
 1. **`lc` is an embedded pybind11 C++ module, not a standalone package.**
-   It is registered via `PYBIND11_EMBEDDED_MODULE(lc, m)`
-   (`lcadpythonscript/lcpython.cpp`) *before* the embedded interpreter
-   initializes, so it is only importable **inside the embedded runtime**
-   that `lcpython` boots. A separate `python` process cannot `import lc`.
-   Consequence: the agent layer is an **injected pure-Python data tree**
-   (like `lcUIPy`), loaded into the embedded interpreter — not a pip
-   package. The MCP *client* is external and speaks JSON-RPC only.
+   It is registered via `PYBIND11_EMBEDDED_MODULE(lc, m)` before the
+   embedded interpreter initializes. A stock `python` process cannot
+   `import lc`. `lcagent` is a stdlib-only data package injected onto
+   `sys.path` after interpreter start.
 
-2. **Operations are discovered via `lc.operation_registry`.**
-   `@lc.register_operation` (`lcadpythonscript/bridge/py_lc.cpp`) writes
-   each op class into that dict; the C++ `OperationLoader` reads it. An
-   MCP "list operations" tool reads `lc.operation_registry` — it does **not**
-   `inspect` the `lcUIPy` tree from disk.
+2. **`lcagentd` is the MCP host.** It has no Qt, GLFW, or OpenGL
+   dependency. `luacmdinterface` is a renderer CLI and is the wrong
+   binary for MCP. `--help` writes usage to stderr; stdout stays empty
+   for that flag. A live session writes only JSON-RPC on stdout.
 
-3. **Two build gates.** `WITH_PYTHONSCRIPT` (default ON) gates the whole
-   `lc`/`lcgui` scripting path; `WITH_PERSISTENCE` (default ON) gates
-   `lc.persistence`. MCP tools that depend on an OFF gate must degrade
-   gracefully (structured "not available" error, not a traceback).
+3. **Stdout is sacred.** Persistence and Boost.Log diagnostics are
+   redirected to stderr. MCP clients must treat every stdout line as
+   JSON-RPC.
 
-4. **Headless vs GUI.** `lcgui` (reaching a live `MainWindow`) is optional.
-   Interactive "create entity by clicking" ops need `lcgui`; document /
-   entity / query / persistence tools do not. Headless mode runs the
-   headless-only toolset.
+4. **Gates.** `WITH_PYTHONSCRIPT` gates the `lc` bindings.
+   `WITH_PERSISTENCE` gates load/save; missing persistence returns
+   `LcPersistenceNotAvailable`. GUI availability is
+   `importlib.util.find_spec("lcgui")` without importing `lcgui`.
+   Headless `lcagentd` starts with an empty `operation_registry`.
+   `run_operation` is not a shipped tool.
 
-Gaps that must be closed before an MCP server exists
-----------------------------------------------------
+5. **Path sandbox.** `--root` is repeatable. If omitted, the process cwd
+   is the only root. Paths outside the root, in-root symlinks, and hard
+   links are denied with `LcPathDenied`. `--unrestricted` disables the
+   sandbox and stays off in documented client configs.
 
-Verified: none of the following exist in the tree today
-(`lcadpythonscript`, `lcscripting`, `lcUIPy`).
+6. **One process, one document, one interpreter thread.** Mutating tools
+   take a process `RLock`. Restore is one undo-able transaction through
+   the host-wired `UndoManagerImpl`.
 
-- **JSON serialization** — entity↔JSON and document snapshot/restore.
-- **Structured errors** — `LCPython::runString/runFile` returns a bare
-  `std::string` traceback; MCP needs typed errors with `code`/`message`.
-- **Discovery / schema** — a `manifest()` mapping ops, entity types and
-  their JSON schemas (gate-aware).
-- **Async bridge** — MCP is `asyncio`; kernel calls are synchronous and
-  GIL-bound, so they must be offloaded to a worker thread with a scoped GIL
-  window and a single-owner lock.
-- **Type stubs** — `lc/*.pyi` + `py.typed` so agent code is authorable.
+Shipped MCP mapping
+-------------------
 
-These are the gaps the implementation plan tracks (WP0–WP7).
+`initialize` returns protocol `2025-11-25`. Framing is newline-delimited
+JSON. Batch requests are rejected.
 
-Proposed MCP mapping (target)
-----------------------------
+Tools:
 
-- **tools** — `list_operations`, `run_operation(name, params)`,
-  `create_entity(spec)`, `query_entities(filter)`, `load_document(path)`,
-  `save_document(path)`, `snapshot()`, `restore(snapshot)`.
-- **resources** — `lcagent://schema` (manifest), `lcagent://document/<id>`,
-  `lcagent://entity/<id>`.
-- **prompts** — canned, headless-safe tasks (gear, rectangle grid).
+| Tool | Role |
+|------|------|
+| `manifest` | gate-aware discovery |
+| `query_entities` | list/filter by layer, type, id, or bbox; includes block children |
+| `get_entity` | one entity JSON, including block children |
+| `create_entity` | v1 creatable types only |
+| `modify_entities` | Move / Copy / Rotate / Scale / Remove |
+| `snapshot` / `restore` | checkpoints; restore classifies before mutating |
+| `undo` / `redo` | host-wired undo manager |
+| `load_document` / `save_document` | persistence + path sandbox; unknown save `type` is rejected |
+| `list_operations` | read `operation_registry`; `gui` matches `manifest().gates.gui` |
 
-A minimal headless smoke flow, once `lcagent` exists:
+v1 creatable types: Line, Circle, Arc, Point, Ellipse, LWPolyline, Spline,
+Text, MText, DimAligned, DimAngular, DimDiametric, DimLinear, DimOrdinate,
+DimRadial, Insert, CustomEntity. `ScriptCustomEntity` is readable and not
+creatable through `create_entity`.
 
-```python
-# Runs inside the embedded interpreter (host has booted lcpython).
-import lc, lcagent
+Resources:
 
-doc = document                      # injected by LCPython.setDocument
-line = lcagent.serialize.from_json(
-    {"type": "line",
-     "layer": "0",
-     "start": [0, 0, 0], "end": [10, 0, 0]}, doc)
-lcagent.document.commit(doc, [line])      # EntityBuilder + execute()
-# ... save via lc.persistence.File.save(doc, "out.dxf",
-#                                      lc.persistence.File.Type.LIBDXFRW_DXF_R2010)
+- `lcagent://schema` — `manifest()`
+- `lcagent://document/current` — snapshot
+- `lcagent://entity/<id>` — one entity, including block children; listed as
+  a template and as concrete current ids
+
+Prompts: `rectangle` and `gear_outline` emit builder instructions. They do
+not invoke GUI operations.
+
+A minimal client config:
+
+```json
+{
+  "mcpServers": {
+    "librecad": {
+      "command": "lcagentd",
+      "args": ["--root", "/path/to/drawings"]
+    }
+  }
+}
 ```
 
-(Signatures are illustrative of the *target* API and will be pinned by the
-WP0 frozen contracts.)
+In-process authoring still uses the embedded interpreter:
+
+```python
+# Runs inside the interpreter that lcagentd / AgentSession boots.
+from lcagent.serialize import from_json
+
+line = from_json(
+    {"type": "Line",
+     "layer": "0",
+     "start": {"x": 0, "y": 0, "z": 0},
+     "end": {"x": 10, "y": 0, "z": 0}},
+    document)
+```
 
 Out of scope
 ------------
 
 - Replacing Lua; changing kernel entity semantics; new CAD features.
-- Bundling an MCP client. This doc only specifies the *server-side*
-  surface and the kernel interfaces that must exist to support it.
+- Bundling an MCP client.
+- Embedding MCP inside the Qt GUI, Streamable HTTP / OAuth transports,
+  an asyncio worker, Hatch binding, ImageBuilder, `run_operation`, or an
+  official MCP SDK adapter.
 
-In-repo source files (authoritative, no external links required)
----------------------------------------------------------------
+In-repo source files
+--------------------
 
+- `docs/python-api-mcp-agent-plan.md` — implementation plan and remaining
+  residual limitations.
+- `lcagent/README.md` — launch recipe, sandbox flags, and tool contracts.
+- `lcagent/` — stdlib stdio MCP package.
+- `lcagentd/` — headless host.
 - `doxygen/Scripting.md` — Lua + Python scripting architecture.
-- `lcadpythonscript/lcpython.h` / `lcpython.cpp` — `LCPython` /
-  `PythonInit` facade and the embedded-module registration.
-- `lcadpythonscript/bridge/py_lc*.cpp` — the `lc.*` binding surface
-  (`py_lc.cpp` holds `register_operation` and `operation_registry`).
-- `lcUIPy/` — Python operations/plugins (`Operations`, `CreateOperations`,
-  `plugins/rectangle`, `plugins/gear`).
-- `luacmdinterface/main.cpp` — headless `.py` host reference.
+- `lcadpythonscript/lcpython.h` / `lcpython.cpp` — embedded-module boot.
+- `lcadpythonscript/bridge/py_lc*.cpp` — `lc.*` binding surface.
