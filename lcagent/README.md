@@ -52,17 +52,25 @@ serialized. Restore is one undo-able transaction through the host-wired
 ## Snapshot / restore
 
 `snapshot` returns layers, blocks, line patterns, and entities with ids.
-`restore` classifies the snapshot first, then removes current entities and
-reconstructs snapshot content through builders and `EntityBuilder`,
-preserving ids with `setID`. A refused restore does not add layers, patterns,
-or blocks. `save_document` raises when persistence reports a failed or
-incomplete write.
+Entity JSON includes bound `metaInfo` (color, line width, and line pattern)
+when those values can be expressed. `restore` classifies the snapshot first,
+then removes current entities and reconstructs snapshot content through
+builders and `EntityBuilder`, preserving ids with `setID`. Existing layer,
+block, and line-pattern properties are replaced from the snapshot in the
+same undo-able transaction. Rebuilt entities hold the restored layer,
+block, and pattern objects. A refused restore does not add layers,
+patterns, or blocks. `save_document` raises when persistence reports a failed or
+incomplete write, and rejects an unknown `type` instead of falling back to
+R2000. `query_entities` without `id` includes block children as well as
+model-space entities.
 
 ## Gates
 
 - Persistence tools check `hasattr(lc, "persistence")` and raise
   `LcPersistenceNotAvailable` when the submodule is absent.
-- GUI operations are listed only when `operation_registry` is populated.
+- GUI availability is `find_spec("lcgui")` without importing `lcgui`.
+  `list_operations.gui` and `manifest().gates.gui` use that same signal.
+  The headless host still starts with an empty `operation_registry`.
   `run_operation` is not a v1 tool.
 - Image and Hatch snapshot as read-only records. Reconstructing them stays unsupported until bound.
 

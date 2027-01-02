@@ -1,13 +1,13 @@
-# Plan: Make the LibreCAD_3 Python API MCP / Agent-Ready
+# Plan: LibreCAD_3 Python API MCP / Agent Layer
 
-Status: implementation plan. Baseline review 2026-12-31 against the current
-tree (`lcadpythonscript`, `lcUIPy`, `luacmdinterface`, `unittest/python`,
-isolated CPython runtime). This document replaces v2.
+Status: v1 shipped on `origin/master` (`a7ff1de2`, PR 466; docs in
+PR 467). Follow-up F1–F3 closed on 2027-01-01 against the v4 deep
+review. This document replaces the v3 implementation plan.
 
 ## 0. Goal & scope
 
-Add the interfaces an external MCP client and an LLM agent need to drive
-LibreCAD_3 **headlessly and safely**:
+Give an external MCP client and an LLM agent a headless, safe way to
+drive LibreCAD_3:
 
 1. Structured JSON entity/document serialization (entities <-> JSON)
 2. Structured error reporting
@@ -20,648 +20,582 @@ Safety here means: no arbitrary Python `eval` from MCP, path-sandboxed
 load/save, structured errors, and tools that report missing compile-time
 or host features instead of throwing raw tracebacks.
 
-Out of scope: replacing Lua, changing kernel entity semantics, new CAD
-features, packaging an MCP *client*, embedding MCP inside the Qt GUI in
-v1, Streamable HTTP / OAuth transports, and binding currently unbound
-kernel types (`Hatch`).
+v1 is in the tree: `lcagent/`, `lcagentd/`, additive bindings, stubs,
+and `unittest/python/agent_*`. F1–F3 follow-up work from section 11
+is closed. Residual limitations remain in section 11.3. Optional WP7
+items stay out of scope.
 
-## 1. Grounding — what exists today (verified 2026-12-31)
+Out of scope for v1: replacing Lua, changing kernel entity semantics,
+new CAD features, packaging an MCP *client*, embedding MCP inside the
+Qt GUI, Streamable HTTP / OAuth transports, and binding currently
+unbound kernel types (`Hatch`).
 
-- Kernel bindings live in the **`lcpythonscript` shared library**, embedded
-  module `lc`, wired in `lcadpythonscript/lcpython.cpp`
+## 1. Grounding — current tree (verified 2027-01-01)
+
+- Kernel bindings live in the **`lcpythonscript` shared library**,
+  embedded module `lc`, wired in `lcadpythonscript/lcpython.cpp`
   (`PYBIND11_EMBEDDED_MODULE(lc, m)` at line 70). Submodules: `geo`,
-  `meta`, `entity`, `builder`, `storage`, `operation`, `maths`, `event`,
-  and `persistence` when `USE_PERSISTENCE` is 1.
+  `meta`, `entity`, `builder`, `storage`, `operation`, `maths`,
+  `event`, and `persistence` when `USE_PERSISTENCE` is 1.
 - Top-level `lc` also exposes `Visitable`, `Color`, `EntityCoordinate`,
-  `SimpleSnapConstrain`, `EntityDistance`, `operation_registry`,
-  `register_operation`, `register_plugin`, and `EntityDispatch`.
-- Error surface is `LCPython::runString` / `runFile` -> `std::string`
-  (`lcpython.cpp:463-484`). Failures return `error_already_set::what()`;
-  the facade never throws to the C++ caller.
-- No JSON agent layer, no MCP server, no schema/discovery package, no
-  `.pyi` / `py.typed` anywhere in `lcadpythonscript`, `lcUIPy`, `lcUI`.
-- `lcUIPy` ships `Operations` / `CreateOperations` plus proof ops and
-  plugins (`point_operations.py`, `remove_operation.py`,
-  `plugins/rectangle`, `plugins/gear`). They use `@lc.register_operation`,
-  object-shape event dispatch, and `lcgui.currentMainWindow()`.
-- Tests: `unittest/python/*` (`pythonbindings_test`, `parity_test`,
-  `persistence_test`, `demoscript_test`, `python_runtime_test`).
-  `lcunittest` now boots the **same isolated provider runtime** as the
-  application (`unittest/main.cpp:100-112`).
-- Build: `lcadpythonscript/CMakeLists.txt` (Python 3.9+, pybind11 v3 via
-  `PYBIND11_FINDPYTHON`, generated `python_runtime_config.h`). Target
-  name is `lcpythonscript`. Keep it `SHARED`.
+  `operation_registry`, `register_operation`, `register_plugin`, and
+  `EntityDispatch`.
+- Error surface: `LCPython::runString` / `runFile` still return
+  `std::string` (`lcpython.cpp:453-464`, `489-496`). Additive
+  `LCPython::runStringEx` returns `{ok, error_type, message, traceback}`
+  (`lcpython.h:41-48,169`; `lcpython.cpp:466-487`).
+- Agent layer: stdlib-only `lcagent/` data package and headless
+  `lcagentd` host. CMake adds both under `WITH_PYTHONSCRIPT`
+  (`CMakeLists.txt:424-431`).
+- Tests: `unittest/python/agent_smoke_test.cpp`,
+  `agent_error_test.cpp`, `agent_roundtrip_test.cpp`,
+  `agent_concurrency_test.cpp`, `agent_mcp_stdio_test.cpp`.
+  `lcunittest` still boots the isolated provider runtime
+  (`unittest/main.cpp:100-112`).
+- Stubs live in `lcadpythonscript/stubs/` (`lc.pyi`, per-submodule
+  `.pyi`, `py.typed`) and install to
+  `${CMAKE_INSTALL_DATADIR}/librecad/lc-stubs`
+  (`lcadpythonscript/CMakeLists.txt:384-388`).
+- `doxygen/MCP.md` describes the shipped `lcagentd` host, protocol
+  `2025-11-25`, closed tool set, and path/persistence/GUI gates.
 
-Key invariant to preserve: **kernel entities are immutable**
+Key invariant preserved: **kernel entities are immutable**
 (`shared_ptr<const T>` holder policy, `classh`). Mutation goes through
-`lc.operation.*` builders/transactions. `CADEntityBuilder.setID` exists
-and is the supported way to preserve an entity id across reconstruction
-(`py_lc_builder.cpp:98`; rectangle plugin uses `CustomEntityBuilder.setID`).
+`lc.operation.*` builders/transactions. `CADEntityBuilder.setID`
+(`py_lc_builder.cpp:100`) preserves an entity id across reconstruction.
 
-## 1a. Critical architectural constraints (re-verified)
+Local evidence on 2027-01-01 after the F1–F3 follow-up:
 
-These reshape the design. Implementers should treat them as gates.
+- `build-qt/bin/lcunittest --gtest_filter='Agent*'` — 30/30 passed
+- `build-agent-no-persistence/bin/lcunittest --gtest_filter='Agent*'` — 30/30 passed
+- Qt tree `PythonFixture.*:PythonRuntime.*:ParityTest.*` — 31/31 passed
+- `lcagentd --help` writes usage to stderr; stdout is empty
+
+## 1a. Critical architectural constraints (still hold)
 
 1. **`lc` is an embedded C++ module, not a standalone package.**
    `PYBIND11_EMBEDDED_MODULE(lc, m)` registers via `PyImport_AppendInittab`
-   before interpreter init. A second process `python -c "import lc"` on
-   the system interpreter will fail. Agent/MCP code that needs `lc` must
-   run **inside** the interpreter that `lcpython` boots.
-   `lcpythonscript` must stay a shared library (comment at
-   `lcpython.cpp:60-61`, pybind11 #4619). Exactly one loaded image may
-   define `lc`. A dedicated MCP host links `lcpythonscript` as that
-   shared lib.
+   before interpreter init. Agent/MCP code that needs `lc` runs
+   **inside** the interpreter that `lcpython` boots.
+   `lcpythonscript` stays a shared library
+   (`lcadpythonscript/CMakeLists.txt:257-261`, pybind11 #4619).
+   `lcagentd` links that shared lib once.
 
 2. **Application and `lcunittest` interpreters are isolated.**
-   `PythonInit::configureForApplication()` selects
-   `PyConfig_InitIsolatedConfig` (`lcpython.cpp:255-273`):
-   `use_environment = 0`, `site_import = 0`, explicit module search
-   paths, no `PYTHONPATH` / `PYTHONHOME`. The staged stdlib install
-   **excludes** `site-packages` and `dist-packages`
-   (`lcadpythonscript/CMakeLists.txt:288-294`).
-   `python_runtime_test.cpp` asserts `sys.flags.isolated == 1` and that
-   poisoned `PYTHONPATH` never appears on `sys.path`.
-   Consequence: putting `lcagent` on disk is not enough. The host must
-   **insert the package parent onto `sys.path` after init**, the same
-   way `LuaInterface` does for `lcUIPy` (`luainterface.cpp:158-165`).
-   Third-party wheels installed into the host Python are invisible to
-   this interpreter. `json` and `asyncio` are stdlib and *are* available
-   (`python_runtime_test.cpp` already round-trips `json.dumps`).
+   `PythonInit` uses `PyConfig_InitIsolatedConfig`
+   (`lcpython.cpp:253-271`): `use_environment = 0`, `site_import = 0`,
+   explicit module search paths. The staged stdlib install excludes
+   `site-packages` and `dist-packages`
+   (`lcadpythonscript/CMakeLists.txt:354-368`).
+   `lcagentd` and `AgentSession` insert the `lcagent` parent onto
+   `sys.path` after init (`lcagentd/main.cpp:266-271`,
+   `agent_test_support.h:82-93`). `json` is stdlib and is available.
 
-3. **`lcUIPy` is an installed data package.** CMake copies it beside the
-   runtime (`lcUIPy/CMakeLists.txt`). Discovery of GUI operations is
-   `lc.operation_registry` (`py_lc.cpp:142-172`). The headless CLI does
-   **not** load `lcUIPy`: `luacmdinterface/main.cpp:240-241` states that
-   plugin and operation discovery are initialized by `LuaInterface`.
-   A fresh CLI/test namespace therefore has an **empty**
-   `operation_registry` unless the host imports those modules.
+3. **`lcUIPy` is an installed data package.** Discovery of GUI
+   operations is `lc.operation_registry` (`py_lc.cpp:142-172`).
+   The headless CLI does **not** load GUI operations:
+   `luacmdinterface/main.cpp:229-230` states that plugin and
+   operation discovery are initialized by `LuaInterface`.
+   `lcUI/luainterface.cpp:155-159` calls `loadPythonOperations()`.
+   `lcagentd` starts with an empty registry.
 
 4. **Persistence is gated on `WITH_PERSISTENCE` (default ON).**
-   `lc.persistence` is compiled under `#if USE_PERSISTENCE`
-   (`lcpython.cpp:85-122`). Runtime check: `hasattr(lc, "persistence")`.
-   `File.open(document, path, library)` **appends** into the target
-   document through an `operation::Builder` (`persistence/file.cpp:84-86`).
-   `File.save(document, path, type)` writes DXF/DWG. Agent `load_document`
-   must open into a fresh `DocumentImpl`, matching
-   `unittest/python/persistence_test.cpp:101-112`.
+   Runtime check: `hasattr(lc, "persistence")`.
+   `File.open` / `File.importFile` **append** into the target
+   document through an `operation::Builder`
+   (`persistence/file.cpp:252-260`, `421-422`).
+   `load_document` opens into a fresh `DocumentImpl`
+   (`lcagent/tools.py:190-201`).
 
 5. **Python scripting is gated on `WITH_PYTHONSCRIPT` (default ON).**
    `LC_WITH_PYTHONSCRIPT` is a PUBLIC define of `lcpythonscript`
-   (`lcadpythonscript/CMakeLists.txt:229-231`). `.py` dispatch exists in
-   `luacmdinterface/main.cpp:235-254`.
+   (`lcadpythonscript/CMakeLists.txt:262-263`).
 
-6. **`luacmdinterface` is a renderer CLI, not a headless CAD host.**
-   It requires GLFW, GLEW, and OpenGL, creates a window, and writes an
-   image (`luacmdinterface/CMakeLists.txt:13-21`, `main.cpp:150-186`,
-   `263-281`). Its stdout is also used for `--help`. MCP stdio requires
-   stdout to carry **only** JSON-RPC messages. The true headless kernel
-   boot already exists in tests: `demoscript_test.cpp` constructs
-   `StorageManagerImpl` + `DocumentImpl`, then
-   `LCPython` / `makeNamespace` / `setDocument` / `runString` with no GL.
+6. **`luacmdinterface` is a renderer CLI.** It requires GLFW
+   (`luacmdinterface/CMakeLists.txt:13`) and writes an image.
+   MCP stdio requires stdout to carry **only** JSON-RPC messages.
+   `lcagentd` is the MCP host. It also `dup2`s fd 1 onto stderr
+   and reopens the saved protocol fd as `sys.stdout`, because
+   persistence and Boost.Log write diagnostics to process stdout
+   (`lcagentd/main.cpp:156-173`, `210-214`, `274-276`).
 
 7. **`lcgui` is a second embedded module**, defined in
-   `lcUI/python/pyguibridge.cpp:87`, present only when `lcUI` is built
-   (`WITH_QT_UI`). `create_operations.py` guards `import lcgui`.
-   Interactive `CreateOperations` cannot run without a live MainWindow.
-   Headless `lc.event.register` and `lc.register_plugin` are silent
-   no-ops when lcUI has not installed the hook slots
-   (`py_lc_event.cpp:33-36`, `py_lc.cpp:180-186`).
+   `lcUI/python/pyguibridge.cpp:84`, present only when `lcUI` is
+   built (`WITH_QT_UI`). `lcagentd` does not link `lcui`.
+   Headless `lc.event.register` and `lc.register_plugin` are
+   silent no-ops when lcUI has not installed the hook slots
+   (`py_lc_event.cpp:72-76`, `py_lc.cpp:180-182`).
+   `gui_available()` uses `importlib.util.find_spec("lcgui")` and
+   does not import `lcgui` (`lcagent/registry.py:81-86`).
 
 8. **GIL policy: permanent release + scoped acquire**
-   (`lcpython.h:15-20`, `lcpython.cpp:368-371`). After init the main
-   thread does **not** hold the GIL. Every C++ -> Python entry uses
-   `gil_scoped_acquire`. `PyNamespace` RAII-acquires around dict
-   lifetime. Python code running inside the interpreter already holds
-   the GIL; a Python `GILGuard` is the wrong layer.
+   (`lcpython.h:16-20`, `lcpython.cpp:358-361`). After init the
+   main thread does **not** hold the GIL. `runString` /
+   `runStringEx` acquire around Python entry. `lcagentd` runs
+   `mcp_stdio.serve()` through `runString`, so the MCP loop holds
+   the GIL. Python handlers also take a process `RLock`.
 
-9. **Undo is opt-in.** `UndoManager` / `UndoManagerImpl` are bound
-   (`py_lc_storage.cpp:170-185`), but `Document.commitProcessEvent` is
-   **not** bound. Connecting undo is a C++ host job
-   (`parity_test.cpp:229-233`). `pythonbindings_test` `UndoManagerBasics`
-   constructs a manager without attaching it to a document. A headless
-   agent host that wants undo-able mutations must create
-   `UndoManagerImpl` and connect `commitProcessEvent` itself, then
-   inject the manager into the namespace.
+9. **Undo is opt-in.** `lcagentd` creates `UndoManagerImpl(20)` and
+   connects `commitProcessEvent`
+   (`lcagentd/main.cpp:140-146`, `226-230`). `load_document`
+   rebinds a fresh document and a new undo manager
+   (`lcagentd/main.cpp:247-256`).
 
-10. **Python `Document` bindings omit several C++ methods.**
-    `lc::storage::Document` has `entityByID` and `blockByName`
-    (`document.h:219,244`). The Python `Document` / `DocumentImpl`
-    bindings expose neither (`py_lc_storage.cpp:130-164`). Lookup today
-    is `document.entityContainer().entityByID(id)` or
-    `document.storage` via the container. `blocks()` is bound and can
-    substitute for `blockByName`. WP0 may add the two missing Document
-    methods as additive bridge bindings; the agent layer must work
-    without them.
+10. **Python `Document` now exposes `entityByID` and `blockByName`**
+    on both `Document` and `DocumentImpl`
+    (`py_lc_storage.cpp:138-139`, `159-160`). Kernel
+    `DocumentImpl::entityByID` searches block containers, then
+    model space (`storagemanagerimpl.cpp:53-61`).
+    `entityContainer().entityByID` searches model space only.
+    Agent lookup prefers `document.entityByID`
+    (`lcagent/document.py:22-28`).
 
 11. **Entity coverage is incomplete relative to the kernel.**
     Bound entities: Arc, Circle, Point, Ellipse, Line, LWPolyline,
     Spline, Text, MText, Image, Insert, CustomEntity,
     ScriptCustomEntity, DimAligned, DimAngular, DimDiametric,
-    DimLinear, DimOrdinate, DimRadial (`py_lc_entity.h:12-16`).
-    Bound builders that can reconstruct: Line, Arc, Circle, Ellipse,
-    Point, Spline, LWPolyline, Text, MText, Insert,
+    DimLinear, DimOrdinate, DimRadial (`py_lc_entity.h:13-16`).
+    Bound builders that can reconstruct: Line, Arc, Circle,
+    Ellipse, Point, Spline, LWPolyline, Text, MText, Insert,
     CustomEntity, and the six dimension builders
-    (`py_lc_builder.cpp`). **Image has no builder. Hatch is unbound
-    in Python entirely.** DXF open can still place Image entities in a
-    document; serialization must handle that as a read-only projection.
+    (`py_lc_builder.cpp`). **Image has no builder. Hatch is
+    unbound in Python entirely.** DXF open can still place Hatch
+    and Image entities in a document. Unbound Hatch objects
+    appear in Python as the nearest bound base, typically
+    `CADEntity`.
 
 12. **Registered Python operations are interactive GUI tools.**
-    `PYPOINT`, `PYREMOVE`, `PYRECTANGLE`, `PYGEAR` all reach the
-    MainWindow through `lcgui`. `PYREMOVE` no-ops when the window is
-    missing. Headless agents create geometry through builders and
-    `EntityBuilder`, not by "running" those operations.
+    Headless agents create geometry through builders and
+    `EntityBuilder`. `run_operation` is not a v1 tool.
 
 ## 2. Design principles
 
-- **Additive.** New code is a pure-Python data package, a small
-  dedicated host binary, and optional additive C++ bridge helpers
-  (`runStringEx`, maybe `Document.entityByID`). No kernel entity
-  semantic change.
-- **Parity-safe.** Agent projections read the existing `lc.*` surface
-  and reconstruct through the existing builders. Lua behavior stays
+- **Additive.** `lcagent` is a pure-Python data package.
+  `lcagentd` is a dedicated host. Bridge helpers added for v1:
+  `runStringEx`, `Document.entityByID`, `Document.blockByName`,
+  and the LWPolyline / MText accessors restore needs.
+- **Parity-safe.** Agent projections read the live `lc.*` surface
+  and reconstruct through existing builders. Lua behavior stays
   untouched.
-- **Isolated-runtime honest.** `lcagent` uses the stdlib only. No pip
-  step, no vendored native wheels, no reliance on `PYTHONPATH`.
-- **GIL discipline.** C++ host entries acquire the GIL. Python handlers
-  run on one interpreter thread. Document mutation is serialized.
-- **Headless-first.** The MCP host runs without Qt and without OpenGL.
-  `lcgui` stays optional. Tests boot the same kernel path as
-  `demoscript_test.cpp`, under the isolated runtime that `lcunittest`
-  already uses.
+- **Isolated-runtime honest.** `lcagent` uses the stdlib only.
+- **GIL discipline.** C++ host entries acquire the GIL. Python
+  handlers run on one interpreter thread. Document mutation is
+  serialized.
+- **Headless-first.** The MCP host runs without Qt and without
+  OpenGL.
 - **Immutability + transactions.** Agent mutations go through
-  `EntityBuilder` / `operation.Builder` so undo and entity ids stay
-  consistent.
-- **Least privilege tools.** MCP tools are a closed verb set. The
-  server never evaluates client-supplied Python source.
-- **Stdout is sacred.** MCP JSON-RPC owns stdout. Diagnostics go to
-  stderr.
+  `EntityBuilder` / `operation.Builder`.
+- **Least privilege tools.** MCP tools are a closed verb set.
+  The server never evaluates client-supplied Python source.
+- **Stdout is sacred.** MCP JSON-RPC owns the saved protocol
+  stdout. Diagnostics go to stderr.
 
-## 3. Target architecture
+## 3. Shipped architecture
 
 ```
-  MCP client (Claude Desktop, etc.)
+  MCP client
            |  JSON-RPC, newline-delimited, stdio
            v
-  lcagentd   (NEW headless host; no Qt, no GLFW)
+  lcagentd   (headless host; no Qt, no GLFW)
+    isolate protocol stdout
     configureForApplication()
     DocumentImpl + UndoManagerImpl (C++ connect commitProcessEvent)
     LCPython.makeNamespace(); setDocument()
-    sys.path insert: lcagent parent   [isolated interpreter]
-    optional: inject undo_manager, path roots
+    sys.path insert: lcagent parent
+    inject undo_manager, sandbox roots, bind_document
            |
            v
   embedded interpreter
     lc          existing kernel bindings
-    lcagent     NEW stdlib-only data package
+    lcagent     stdlib-only data package
       errors.py       LcError model
       serialize.py    entity/document <-> JSON
       document.py     DocumentView, snapshot, restore
       registry.py     live lc.* + operation_registry
       schema.py       JSON Schema + manifest()
-      runtime.py      host facade (no GIL RAII in Python)
+      runtime.py      host facade, path sandbox, lock
       mcp_stdio.py    stdlib JSON-RPC MCP server
       tools.py        closed tool handlers
 ```
 
 **Hosting modes**
 
-- **A. Headless daemon (v1, primary):** `lcagentd` boots `lcpython`,
-  injects `lcagent`, owns one document, speaks MCP on stdio. This is
-  what `unittest/python` agent tests launch or emulate.
+- **A. Headless daemon (v1):** `lcagentd` boots `lcpython`, injects
+  `lcagent`, owns one document, speaks MCP on stdio.
 - **B. External client:** an MCP client starts `lcagentd` as a
-  subprocess. The client never imports `lc`.
-- **C. In-process test harness:** gtests construct the same document +
-  namespace as `demoscript_test.cpp`, insert `lcagent` on `sys.path`,
-  and call the Python package without spawning MCP. Used for
-  serialize/schema/error contracts.
-- **Deferred:** embedding the same server inside GUI `librecad`. That
-  needs a non-stdio transport or a sidecar process so Qt stdout/stderr
-  and the MCP stream stay separate. Out of v1.
+  subprocess. Documented config passes `--root`.
+- **C. In-process test harness:** `AgentSession` constructs the same
+  document + namespace, inserts `lcagent` on `sys.path`, and calls
+  the Python package without spawning MCP.
+- **Deferred:** embedding the same server inside GUI `librecad`.
 
-Because the interpreter is isolated, `lcagent` ships like `lcUIPy`:
-build-tree copy beside the executable, Unix install under
-`${CMAKE_INSTALL_DATADIR}/librecad/lcagent`, MSVC install beside the
-prefix. Path resolution mirrors `resolvePythonPackageRoot()`
-(`pypluginloader.cpp:28-45`) with `lcagent` in place of `lcUIPy`.
-`hasInstalledPythonPackage()` today only looks for `lcUIPy`
-(`lcpython.cpp:177-189`); the MCP host must locate `lcagent`
-independently and must not require a staged runtime check that is
-keyed only on `lcUIPy`.
+`lcagent` ships like `lcUIPy`: build-tree copy beside the
+executable (`lcagent/CMakeLists.txt:8-14`), install under
+`${CMAKE_INSTALL_DATADIR}/librecad/lcagent` (`:15-18`).
+`lcagentd` locates the package beside the binary or under
+`../share/librecad/lcagent` (`lcagentd/main.cpp:104-120`).
+`hasInstalledPythonPackage()` still looks only for `lcUIPy`
+(`lcpython.cpp:176-189`); the MCP host locates `lcagent`
+independently.
 
-**MCP mapping (stdio, spec 2026-07-28)**
+**MCP mapping (stdio, spec 2025-11-25)**
 
-Protocol primitives stay tools / resources / prompts. v1 implements
-the stdio binding only. Each request carries the spec `_meta` fields.
-`tools/list` order is deterministic. Tools declare `inputSchema` and,
-where useful, `outputSchema`. Read-only tools set
-`annotations.readOnlyHint`. Failures return `isError: true` plus the
-structured `LcError` payload; the server stays up.
+The shipped host advertises `PROTOCOL_VERSION = "2025-11-25"`
+(`lcagent/schema.py:13`), the current stable MCP revision.
+`initialize` echoes the client version only when it matches;
+otherwise it returns `2025-11-25` (`lcagent/mcp_stdio.py:64-70`).
+v3 of this plan named spec `2026-07-28`; that revision is not
+what the host implements.
 
-v1 tools (headless-safe):
+Implemented methods: `initialize`, `notifications/*`, `ping`,
+`tools/list`, `tools/call`, `resources/list`, `resources/read`,
+`prompts/list`, `prompts/get`. Unknown notifications are ignored.
+Non-JSON lines return a JSON-RPC parse error. Batch requests are
+rejected. Tool failures return `isError: true` plus the structured
+`LcError` payload. Framing is newline-delimited JSON.
 
-| Tool | Role | Notes |
-|------|------|--------|
-| `manifest` | discovery | gate-aware; also exposed as resource |
-| `query_entities` | list/filter | layer, type, id, bounding box |
-| `get_entity` | one entity JSON | `entityContainer().entityByID` |
-| `create_entity` | builder + `EntityBuilder` | closed type set, see WP2 |
+v1 tools:
+
+| Tool | Role | Shipped behavior |
+|------|------|------------------|
+| `manifest` | discovery | gate-aware; also resource `lcagent://schema` |
+| `query_entities` | list/filter | layer, type, id, bounding box; includes block children |
+| `get_entity` | one entity JSON | `document.entityByID` (finds block children) |
+| `create_entity` | builder + `EntityBuilder` | `CREATE_TYPES` only |
 | `modify_entities` | Move/Copy/Rotate/Scale/Remove | existing `lc.operation.*` |
 | `snapshot` / `restore` | checkpoints | restore is one undoable transaction |
 | `undo` / `redo` | `UndoManager` | host-injected manager |
-| `load_document` / `save_document` | persistence | gated; path sandbox |
-| `list_operations` | read `operation_registry` | informational; empty unless host loaded GUI ops |
+| `load_document` / `save_document` | persistence | gated; path sandbox first |
+| `list_operations` | read `operation_registry` | empty on the headless host |
 
 Resources:
 
-- `lcagent://schema` — `manifest()`
-- `lcagent://document/current` — snapshot of the owned document
-- `lcagent://entity/<id>` — one serialized entity
+- `lcagent://schema` — `manifest()`; listed and readable
+- `lcagent://document/current` — snapshot; listed and readable
+- `lcagent://entity/<id>` — listed as a template, listed as concrete
+  current ids (including block children), and readable
 
-The process owns **one** current document. Multi-document URIs wait
-until a host actually holds a `DocumentList`.
+The process owns **one** current document.
 
-Prompts: canned **headless scripts** that emit builder calls
-(gear outline as Lines, rectangle as four Lines). They do not invoke
-`PYGEAR` / `PYRECTANGLE`.
-
-Interactive GUI operations stay listed only when the registry is
-populated, and `run_operation` is **not** a v1 tool. A later GUI host
-may add it behind `LcGuiNotAvailable`.
+Prompts: `rectangle` and `gear_outline` emit builder instructions.
+They do not invoke `PYGEAR` / `PYRECTANGLE`.
 
 ## 4. Resolved design decisions
 
-These close the v2 open questions with evidence from this tree.
-
-1. **MCP host = new `lcagentd` binary**, patterned on the test/kernel
-   boot, not on `luacmdinterface`. The CLI remains the GL render tool.
+1. **MCP host = `lcagentd`**, patterned on the test/kernel boot.
 2. **Stdlib-only MCP stdio implementation** in `lcagent/mcp_stdio.py`.
-   Official `mcp` SDK depends on packages (including native extensions
-   such as pydantic-core) that the isolated runtime cannot import.
-   Vendoring that graph into a data package is out of proportion to
-   v1. A later optional adapter can wrap the same tool handlers if the
-   project ever stages a curated site-packages tree.
 3. **`restore` is undo-able.** One `operation.Builder` transaction
-   removes current content and inserts snapshot content. Requires the
-   host-wired `UndoManagerImpl`. Hard document replacement is out of
-   scope (no kernel reset API in the agent layer).
+   named `"lcagent restore"`. Missing layers, patterns, and blocks
+   are added. Existing layer, block, and line-pattern properties are
+   replaced from the snapshot with `ReplaceLayer` / `ReplaceBlock` /
+   `ReplaceLinePattern`. Extra live meta objects that the snapshot
+   omits are left in place.
 4. **v1 entity create/round-trip set:** Line, Circle, Arc, Point,
    Ellipse, LWPolyline, Spline, Text, MText, DimAligned, DimAngular,
-   DimDiametric, DimLinear, DimOrdinate, DimRadial, Insert.
-   CustomEntity serializes `CustomEntityStorage` plugin name / entity
-   name / params and reconstructs only when the matching plugin
-   callback is registered in-process. Image is serialize-only. Hatch
-   is reported unsupported until bound. Spline reconstruction must
-   succeed even when a spec omits `flags`.
-5. **Asyncio is not a v1 requirement.** MCP stdio is request/response.
-   Sequential handling on the interpreter thread matches the GIL
-   policy and document ownership. `asyncio` may be added later for
-   cancellation of long persistence calls; it is not on the critical
-   path.
+   DimDiametric, DimLinear, DimOrdinate, DimRadial, Insert,
+   CustomEntity. CustomEntity reconstructs as a storage-backed
+   Insert when no plugin callback upgrades it. Image is
+   serialize-only. Hatch snapshots as a read-only unsupported
+   record. Spline reconstruction succeeds when a spec omits
+   `flags`.
+5. **Asyncio is not a v1 requirement.** MCP stdio is
+   request/response on the interpreter thread.
 6. **ID policy:** in-process snapshot/restore preserves ids via
-   `setID`. Creating a new entity without `id` allocates a fresh id.
-   DXF load/save does not promise kernel id stability; tests for DXF
-   compare geometry, type, and layer, and compare ids only on the
-   in-process JSON path.
-7. **Path policy (recommended default):** `lcagentd` takes
-   `--root <dir>` (repeatable). Load/save paths must resolve inside a
-   root. Symlinks and hard-linked files inside the root are denied so a
-   save cannot follow a dangling link or overwrite an inode outside the
-   root. Tests pass the temp directory. Unrestricted filesystem access
-   is a non-default explicit flag, off in the documented client config.
+   `setID`. DXF load/save does not promise kernel id stability.
+7. **Path policy as shipped:** `--root` is repeatable. If omitted,
+   the process cwd is the only root (`lcagentd/main.cpp:206-208`).
+   In-root symlinks and hard-linked files are denied at check time
+   (`lcagent/runtime.py:129-152`). `--unrestricted` disables the
+   sandbox and stays off in the documented client config.
 
-## 5. Work packages (ordered)
+## 5. Work packages — v1 status
 
-Each WP lists **gate** (build option) and **exit** (proof). Agent
-tools check availability at runtime (`hasattr(lc, "persistence")`,
-`lcgui` import, undo manager present) instead of assuming defaults.
+### WP0 — Host, injection, contracts  **shipped**
 
-### WP0 — Host, injection, contracts  (est. 4-5 days)
+- `lcagent/` data tree, build-tree copy, install, `__pycache__`
+  excluded.
+- `lcagentd`: no Qt/GLFW/OpenGL; undo wired; `sys.path` insert;
+  `--help` on stderr.
+- Poisoned `PYTHONPATH` smoke (`AgentSmokeTest`).
+- Frozen fixtures under `lcagent/fixtures/`.
+- `Document.entityByID` / `blockByName` bound.
 
-- Add `lcagent/` as a stdlib-only data tree. CMake: copy into the
-  runtime dir at build (mirror `lcuipy_build_tree`), install like
-  `lcUIPy`, guard on `WITH_PYTHONSCRIPT`. Exclude `__pycache__`.
-- Add `lcagentd` executable: no Qt, no GLFW, no OpenGL. Links
-  `lckernel`, `lcpythonscript`, and `persistence` when enabled.
-  Startup order:
-  1. `PythonInit::configureForApplication(appDir)`
-  2. create `StorageManagerImpl` + `DocumentImpl`
-  3. create `UndoManagerImpl`, connect `commitProcessEvent`
-  4. `LCPython` + `makeNamespace` + `setDocument`
-  5. `PyNamespace::set` for `undo_manager` and sandbox roots
-  6. resolve `lcagent` root, `sys.path.insert(0, parent)`
-  7. `import lcagent` and enter `mcp_stdio.serve()`
-  Keep `LCPython::setDocument` injecting only `document` (Lua parity).
-  Extra names are host-level `PyNamespace::set` calls.
-- Isolated-runtime injection test: with poisoned `PYTHONPATH`,
-  `import lcagent` succeeds only after the host insert.
-- Freeze contracts first, with fixture JSON:
-  - error object `{code, type, message, data}`
-  - `manifest()` document
-  - entity JSON for `Line`, `Circle`, and rectangle
-    `CustomEntityStorage`
-- Headless smoke: `unittest/python/agent_smoke_test.cpp` boots like
-  `demoscript_test.cpp`, injects `lcagent`, builds a `Line`, round-trips
-  `serialize.to_json` / `from_json`.
-- Optional additive bindings: `Document.entityByID`,
-  `Document.blockByName`. If added, keep Lua parity in mind; Python
-  currently already lags those two methods.
-- **Gate:** `WITH_PYTHONSCRIPT=ON`.
-- **Exit:** `lcagent` imports in the isolated runtime; frozen contracts
-  validate; `lcagentd --help` writes help to stderr or a non-MCP mode
-  and never mixes help text into a live stdio session.
+### WP1 — Structured errors  **shipped**
 
-### WP1 — Structured errors  (est. 2-3 days)
+- `lcagent/errors.py` with the planned `Lc*` codes.
+- `runStringEx` tested by `AgentErrorTest.RunStringExCapturesZeroDivision`.
+- MCP tool failures use `isError: true`.
 
-- `lcagent/errors.py`: `LcError` with `.code`, `.type`, `.message`,
-  `.data`. Subclasses: `LcSerializationError`, `LcOperationError`,
-  `LcNotFoundError`, `LcGuiNotAvailable`, `LcPersistenceNotAvailable`,
-  `LcPathDenied`, `LcUnsupportedEntity`.
-- Additive C++ helper `LCPython::runStringEx(code, ns)` returning
-  `{ok, error_type, message, traceback}` captured from
-  `error_already_set` (`type()`, `value()`, traceback). Keep
-  `runString` unchanged for Lua-parity callers and existing tests.
-- Agent handlers catch `LcError` and Python exceptions and convert
-  them to the frozen error object. Traceback, when present, lives
-  under `data.traceback` and is omitted from the short `message`.
-- MCP tool failures use `isError: true` and embed the same object.
-- **Gate:** `WITH_PYTHONSCRIPT=ON`.
-- **Exit:** tests assert distinct codes for persistence-off,
-  GUI-absent, missing entity, path denial, and a Python
-  `ZeroDivisionError` wrapped from `runStringEx`. Existing
-  `DivideByZeroReturnsTraceback` stays green.
+### WP2 — JSON serialization  **shipped**
 
-### WP2 — JSON serialization  (est. 7-9 days)  *the core*
+- Live readers and builder reconstruction for the creatable set.
+- LWPolyline bulge/closed/width/elevation/thickness/extrusion and
+  Spline weights/tangents/normal round-trip.
+- MText width, drawing direction, and line spacing bound and
+  serialized.
+- Hatch/unknown snapshot as read-only unsupported records.
+- Restore classifies before creating meta; a refused restore leaves
+  the document unchanged.
+- Bound entity `metaInfo` color, line width, and line pattern
+  round-trip through `CADEntity.metaInfo` and
+  `CADEntityBuilder.setMetaInfo`.
+- Restore replaces existing layer, block, and pattern properties.
+- `_keep_unsupported` keeps a live unsupported entity only when the
+  live id exists and the live type matches, with the Hatch/`CADEntity`
+  alias.
 
-- `lcagent/serialize.py`:
-  - Type registry for every **bound** entity class.
-  - Coordinates as `{x, y, z}` via `lc.geo.Coordinate`.
-  - Layer / block / line-pattern references **by name**, resolved
-    through `document.layerByName` / `document.blocks()` /
-    `document.linePatternByName`.
-  - Geometry readers use the live bindings: Line `start`/`end`
-    (via `geo.Vector` MI), Circle/Arc/Ellipse accessors, Point as
-    Coordinate MI, Spline `controlPoints`/`knotPoints`/`fitPoints`/
-    `degree`/`flags`, LWPolyline `vertex()`, Text/MText `TextBase`
-    fields, dimension definition points, Insert `position` +
-    `displayBlock`.
-  - Reconstruct through `lc.builder.*Builder`, then
-    `lc.operation.EntityBuilder.new(document)` + `execute()`.
-    `from_json` never inserts via `document.insertEntity`.
-  - If the spec includes `id`, call `builder.setID(id)` before
-    `build()`.
-  - CustomEntity: persist storage plugin/entity/params and child
-    block entities. Reconstructing script callbacks is a plugin
-    concern; without a registered plugin the entity remains a
-    storage-backed Insert and `manifest` says so.
-  - Image: emit a read-only record (`type: "Image"`, name, size,
-    insert point). `from_json` raises `LcUnsupportedEntity`.
-  - Hatch / unknown: snapshot as a read-only unsupported record.
-    `from_json` still raises `LcUnsupportedEntity`. Restore keeps an
-    existing unsupported entity only when the live id and type match, and
-    refuses a snapshot that would require recreating one.
-- `lcagent/document.py`:
-  - `DocumentView(doc)`: `list_entities()` via
-    `entityContainer().asVector()`, `get_by_id` via
-    `entityContainer().entityByID` (or `Document.entityByID` if WP0
-    added it), plus layers/blocks/line patterns.
-  - `snapshot(doc) -> dict` includes layers, blocks, line patterns,
-    and entities (with ids).
-  - `restore(snapshot, doc)` is one Builder transaction: remove
-    current entities, add missing meta types, append snapshot
-    entities with preserved ids. Never mutate entities in place.
-    Classify the snapshot before creating layers, patterns, or
-    blocks so a refused restore leaves the document unchanged.
-- Layers must exist before entities reference them
-  (`luacmdinterface/test.py` already documents this). Restore adds
-  layers first.
-- **Gate:** `WITH_PYTHONSCRIPT=ON`. Persistence is not required for
-  JSON round-trip.
-- **Exit:** in-process `doc -> json -> doc` for Line, Arc, Circle,
-  Point, Ellipse, LWPolyline, Spline, Text, and rectangle custom
-  storage preserves geometry within 1e-9 and ids when `setID` is
-  used. Layer names survive. Image serialization does not throw.
-  `boundingBox()` matches after restore.
+### WP3 — API discovery / introspection  **shipped**
 
-### WP3 — API discovery / introspection  (est. 2-3 days)
+- `manifest()` reports gates, tools, resources, and entity support.
+- `ScriptCustomEntity` create matches `create_entity` (`create: no`).
+- `list_operations.gui` and `manifest().gates.gui` both use
+  `find_spec("lcgui")` without importing `lcgui`.
 
-- `lcagent/registry.py`:
-  - Kernel surface: `dir()` + `__doc__` on `lc` and each submodule.
-  - Operations: read `lc.operation_registry`. Record that a headless
-    host starts empty. Optional host flag `--load-lc-uipy` may import
-    the data package for listing only.
-  - Builders: enumerate `lc.builder` classes that expose `build`.
-- `lcagent/schema.py`:
-  - JSON Schema (draft 2020-12, matching current MCP tool schemas)
-    for each v1-creatable entity type and for each tool
-    `inputSchema`.
-  - `manifest() -> dict` covering protocol version, gates
-    (`python`, `persistence`, `gui`, `undo`), entity support
-    (`create` / `read` / `unsupported`), tools, and resources.
-- Validation in tests uses structural asserts and the frozen
-  fixtures. Do not add a `jsonschema` dependency to the isolated
-  runtime.
-- **Exit:** `manifest()` is valid JSON, lists every bound entity
-  class, marks persistence/GUI/undo from the live process, and
-  matches the tool list `lcagentd` advertises.
+### WP4 — Concurrency and GIL ownership  **shipped**
 
-### WP4 — Concurrency and GIL ownership  (est. 2-3 days)
+- One process, one interpreter, one document, process `RLock`.
+- `AgentConcurrencyTest` overlaps two JSON-RPC `tools/call` requests
+  on separate threads.
 
-Replaces v2's asyncio worker-thread design.
+### WP5 — MCP stdio server + safety  **shipped**
 
-- Document the rule in `lcagent/README.md` and a short comment on
-  `lcagentd`: one process, one interpreter, one current document, one
-  in-flight mutating tool.
-- C++ `lcagentd` holds `gil_scoped_acquire` around Python handler
-  entry. The MCP read loop may sit in C++ or Python; if it sits in
-  Python, the acquire covers `serve()`.
-- Mutating tools take a process-level lock. Read-only tools
-  (`manifest`, `query_entities`, `get_entity`, `snapshot`) may run
-  under the same lock in v1 for simplicity.
-- Do **not** `run_in_executor` kernel work onto extra Python threads.
-  Extra threads would need their own GIL acquire and would race the
-  document.
-- Regression: two overlapping client requests (test harness writes
-  two JSON-RPC calls without waiting) complete sequentially; entity
-  counts stay consistent; no deadlock with the permanent-release
-  policy.
-- Keep the existing point-operation double-registration test in the
-  UI suite untouched; this WP does not load GUI ops by default.
-- **Exit:** concurrency test green; `pythonbindings_test` still green;
-  ASan/UBSan not required for this WP but the host must not leak
-  `py::object` off the GIL.
+- Stdlib JSON-RPC server, path sandbox, persistence gate, stdout
+  isolation.
+- `resources/list` advertises `lcagent://entity/<id>`.
+- `save_document` rejects an unknown `type`.
+- Persistence-ON stdio save reloads in a fresh `lcagentd` process
+  and compares Line/Circle/Arc counts.
+- The live stdio session is portable, including Windows
+  CreateProcess + pipes.
 
-### WP5 — MCP stdio server + safety  (est. 5-7 days)
+### WP6 — Type stubs, docs, CI  **shipped**
 
-- `lcagent/mcp_stdio.py`: stdlib JSON-RPC. Methods at minimum:
-  `initialize`, `notifications/initialized`, `tools/list`,
-  `tools/call`, `resources/list`, `resources/read`, `prompts/list`,
-  `prompts/get`, `ping`. Ignore unknown notifications. Reject
-  non-JSON lines with a JSON-RPC parse error. Never write logs to
-  stdout.
-- `lcagent/tools.py`: closed handlers listed in section 3. Each
-  mutating handler is one undoable operation where the kernel allows
-  it (`EntityBuilder.execute`, `Move`/`Remove` through
-  `EntityBuilder.appendOperation`).
-- Path sandbox on load/save using the host roots from WP0.
-- `create_entity` accepts only the v1 creatable type set; unknown
-  types return `LcUnsupportedEntity`.
-- Persistence tools check `hasattr(lc, "persistence")` and raise
-  `LcPersistenceNotAvailable` when the submodule is absent.
-- Client attach recipe: MCP client command is `lcagentd` with
-  `--root` pointing at the drawings directory. Document that
-  `luacmdinterface` is the wrong binary for this.
-- **Gate:** `WITH_PYTHONSCRIPT=ON`; load/save also need
-  `WITH_PERSISTENCE=ON`.
-- **Exit:** a stdio session initializes, lists tools, creates a Line,
-  snapshots, restores, and (persistence ON) saves a DXF that a fresh
-  `lcagentd` reloads with matching Line/Circle/Arc counts. Persistence
-  OFF returns `LcPersistenceNotAvailable`. A path outside `--root`
-  returns `LcPathDenied`. stdout of the session is only JSON-RPC.
+- Stubs and `py.typed` install. `lcagent/README.md` states the
+  embedded-only caveat and the launch recipe.
+- Stub smoke checks stub names against `manifest()` and the live
+  `lc.*` surface.
+- `doxygen/MCP.md` describes the shipped host.
+- Linux `BuildLinux` runs Agent suites and a persistence-OFF gate.
+  macOS builds `lcagentd` and requires Agent suites plus
+  `lcagentd --help`. Windows requires Agent suites, and the live
+  stdio session now runs there.
 
-### WP6 — Type stubs, docs, CI  (est. 3-4 days)
+### WP7 — Optional follow-ups (still not v1 gates)
 
-- Author `lc.pyi` plus per-submodule stubs from the live bindings
-  (build-time dump via a tiny embedded host, or hand-maintained
-  stubs checked against `dir(lc.entity)` etc.). Ship `py.typed`.
-  README states that stubs help editors; they do not make `import lc`
-  work on a stock interpreter.
-- `lcagent/README.md`: isolated-runtime caveat, `lcagentd` launch,
-  MCP client config, snapshot/restore loop, gating switches, path
-  roots, stdout rule.
-- CI: extend the existing Python test jobs
-  (`.github/workflows/python-binding-macos.yml` already builds and
-  runs `lcunittest`; Linux/Windows Python provider jobs already
-  exist) so agent gtests run wherever `lcunittest` runs. Add a
-  `lcagentd` stdio smoke. Add a `WITH_PERSISTENCE=OFF` configure of
-  `lcunittest` + agent gate tests on at least one Linux job.
-- **Exit:** stub smoke checks names against `manifest()`; README
-  commands match the built `lcagentd`; CI runs agent tests on the
-  Python binding platforms already in use.
-
-### WP7 — Optional follow-ups (not v1 gates)
-
-- `asyncio` cancellation for long `File.open` / `File.save`.
+- `asyncio` cancellation for long `File.importFile` / `File.save`.
 - GUI sidecar or in-process MCP on `librecad`.
-- Bind `Hatch` and an `ImageBuilder` if agents must round-trip those
-  types.
+- Bind `Hatch` and an `ImageBuilder` if agents must round-trip
+  those types.
 - `run_operation` on a GUI host.
 - Official MCP SDK adapter, only after a staged third-party import
-  path exists for the isolated runtime.
+  path exists.
 - Streamable HTTP transport.
 
 ## 6. Testing strategy
 
-- **Contract fixtures (no C++):** JSON files for errors, manifest,
-  and entity specs. Fast checks of shape and required keys.
-- **Embedded integration (`unittest/python/`):**
-  `agent_smoke_test.cpp`, `agent_roundtrip_test.cpp`,
-  `agent_concurrency_test.cpp`, `agent_mcp_stdio_test.cpp`. Mirror
-  `pythonbindings_test.cpp` fixture style and `demoscript_test.cpp`
-  document boot. All of these run after `unittest/main.cpp` has
-  already selected the isolated runtime, so each test (or a shared
-  helper) must insert the build-tree `lcagent` parent onto
-  `sys.path`.
-- **MCP process test:** spawn `lcagentd`, speak stdio, assert stdout
-  contains only JSON-RPC lines. Reuse the DXF count assertions from
-  `persistence_test.cpp` when persistence is ON.
-- **Gate tests:** persistence-off, GUI-absent, path denial,
-  unsupported Image `from_json`, empty headless `operation_registry`.
-- **Round-trip gate:** every v1 creatable type; `boundingBox()`
-  within tolerance; in-process ids preserved when requested.
-- **Parity gate:** existing Lua/Python binding tests stay green.
-  Agent work does not edit Lua bridges.
+Shipped:
+
+- Contract fixtures for errors, manifest, Line, Circle, rectangle
+  CustomEntity storage.
+- Embedded Agent gtests listed in section 1.
+- MCP process test on Unix: spawn `lcagentd`, speak stdio, assert
+  JSON-RPC lines, deny `/etc/passwd`, save/load when persistence
+  is ON.
+- Persistence-OFF Linux job runs the five Agent suites.
+
+Closed by the F2 follow-up:
+
+- Field-level restore for every v1 creatable type, geometry within
+  `1e-9`.
+- Fresh-process DXF reload with Line/Circle/Arc counts.
+- Overlapping JSON-RPC writes.
+- Headless `list_operations` asserts an empty registry.
+- `modify_entities` Move and Remove coverage.
+- Portable live stdio session, including Windows.
+- Stub names checked against `manifest()`.
 
 ## 7. Risks & mitigations
 
-| Risk | Mitigation |
-|------|------------|
-| Treating `lc` as a pip package | Embedded-only; `lcagentd` boots `lcpython`; docs and stubs state the caveat |
-| Isolated runtime cannot see `lcagent` or site-packages | Host `sys.path` insert after init; stdlib-only package; poison-path test |
-| Using `luacmdinterface` as MCP host | New `lcagentd` with no GL; CLI stays the render tool |
-| MCP logs corrupt stdout | stderr-only logging; process test scans stdout |
-| Vendoring the MCP SDK into an isolated interpreter | Stdlib JSON-RPC server; SDK deferred |
-| GIL deadlock from worker threads | Single interpreter thread; serialize mutating tools |
-| Undo tools no-op because manager is unattached | `lcagentd` connects `UndoManagerImpl` in C++ |
-| `File.open` appends into a live document | `load_document` always targets a fresh document |
-| Serializer drift | Read live `lc.*` accessors; round-trip tests per type |
-| Breaking immutable entities | Reconstruct via builders + `setID`; insert via `EntityBuilder` |
-| Calling GUI ops headless | v1 tool set excludes `run_operation`; GUI ops return `LcGuiNotAvailable` if added later |
-| Path escape via load/save | Default `--root` sandbox; deny in-root symlinks and hard links |
-| Duplicate `lc` module registration | `lcpythonscript` stays SHARED; `lcagentd` links that target once |
-| Custom entity callbacks missing headless | Serialize storage; reconstruct callbacks only with a registered plugin |
-| Hatch/Image gaps | Manifest marks support; Image and Hatch snapshot read-only; reconstruct stays unsupported |
+| Risk | Current mitigation | Residual |
+|------|--------------------|----------|
+| Treating `lc` as a pip package | Embedded-only; `lcagentd` boots `lcpython`; stubs state the caveat | Stubs still omit unused binding methods |
+| Isolated runtime cannot see `lcagent` | Host `sys.path` insert; poison-path test | Install-tree smoke is missing |
+| Using `luacmdinterface` as MCP host | `lcagentd` has no GL | — |
+| MCP logs corrupt stdout | fd 1 redirected to stderr; process test scans stdout | Hosted Windows execution of the new live session is pending |
+| Vendoring the MCP SDK | Stdlib JSON-RPC server | — |
+| GIL deadlock from worker threads | Single interpreter thread; process lock | Overlapping JSON-RPC is proven locally; no worker pool |
+| Undo tools no-op because manager is unattached | `lcagentd` connects `UndoManagerImpl` | In-process harness also connects undo |
+| `File.importFile` appends into a live document | `load_document` targets a fresh document | Partial imports can replace the live document |
+| Serializer drift | Live accessors; field-level restore at `1e-9` | Hatch internals and Image tone/UV remain unbound |
+| Breaking immutable entities | Builders + `setID` + `EntityBuilder` | ByBlock line-pattern meta stays unexpressed |
+| Path escape via load/save | `--root` sandbox; deny in-root symlinks and hard links | Check/use race remains; default root is cwd |
+| Duplicate `lc` module registration | `lcpythonscript` stays SHARED | — |
+| Custom entity callbacks missing headless | Storage-backed Insert fallback | Live CustomEntity restores as Insert |
+| Hatch/Image gaps | Manifest marks reconstruct unsupported; snapshots keep live ids | Hatch internals and Image tone/UV are dropped |
 
-## 8. Effort & sequencing
+## 8. Effort already spent / remaining
 
-| Phase | WPs | Effort | Deliverable |
-|-------|-----|--------|-------------|
-| P1 | WP0, WP1 | ~1.5 wk | `lcagentd` skeleton, isolated injection, frozen contracts, structured errors |
-| P2 | WP2, WP3 | ~2 wk | JSON round-trip for the v1 entity set + gate-aware manifest |
-| P3 | WP4, WP5 | ~1.5-2 wk | Single-owner host + stdio MCP + path sandbox |
-| P4 | WP6 | ~1 wk | Stubs, README, CI agent lane |
+v1 implementation and review landed in PR 466
+(`ccf06f59` … `619debbc`). F1–F3 follow-up work is closed.
+Optional WP7 / F4 items remain out of scope:
 
-**Total: ~6-7.5 weeks** for a mergeable, CI-tested headless MCP layer.
-v2 estimated 5-6 weeks while assuming `luacmdinterface` hosting,
-SDK vendoring, and an asyncio bridge. The host binary, isolated
-injection, full builder-set serialization, undo wiring, and stdlib
-MCP server replace those assumptions.
+| Follow-up | Focus | Status |
+|-----------|--------|--------|
+| F1 | Close confirmed contract bugs in section 11.1 | closed |
+| F2 | Tighten tests and CI in section 11.2 | closed |
+| F3 | Repair `doxygen/MCP.md` and stub coverage | closed |
+| F4 | Optional WP7 items | out of scope |
 
 ## 9. Definition of done
 
-- [ ] `lcagent` imports inside the isolated embedded runtime after
+v1 exits that hold on `619debbc`:
+
+- [x] `lcagent` imports inside the isolated embedded runtime after
       host path injection; poisoned `PYTHONPATH` does not affect it.
-- [ ] `lcagent` installs as a data dir (Unix + MSVC) gated on
-      `WITH_PYTHONSCRIPT`.
-- [ ] `lcagentd` runs with no Qt and no OpenGL; MCP stdio stdout is
-      JSON-RPC only.
-- [ ] Every v1 creatable entity type round-trips JSON with geometry
-      preserved; in-process ids preserved when `setID` is used.
-- [ ] Image and Hatch snapshot read-only; `from_json(Image)` and
+- [x] `lcagent` installs as a data dir gated on `WITH_PYTHONSCRIPT`.
+- [x] `lcagentd` runs with no Qt and no OpenGL; MCP stdio
+      stdout is JSON-RPC only, including the portable live session.
+- [x] Image and Hatch snapshot read-only; `from_json(Image)` and
       reconstructing a missing Hatch report `LcUnsupportedEntity`.
-- [ ] `manifest()` is valid, gate-aware, and matches `tools/list`.
-- [ ] Mutating MCP calls are serialized; concurrency test is green.
-- [ ] Snapshot/restore is undo-able through the host-wired
+- [x] Snapshot/restore is undo-able through the host-wired
       `UndoManagerImpl`.
-- [ ] Persistence ON: save/reload DXF matches entity counts.
-      Persistence OFF: `LcPersistenceNotAvailable`.
-- [ ] Load/save outside `--root` returns `LcPathDenied`.
-      Symlink and hard-link paths inside `--root` are also denied.
-- [ ] Headless `list_operations` does not crash on an empty registry.
-- [ ] `lc.pyi` + `py.typed` shipped; README states the embedded-only
-      caveat.
-- [ ] CI runs agent tests on the existing Python binding platforms
-      and a persistence-OFF gate job.
-- [ ] Lua path untouched; existing Python binding and Lua parity
-      tests still green.
+- [x] Persistence OFF returns `LcPersistenceNotAvailable`.
+- [x] Load/save outside `--root` returns `LcPathDenied`.
+      Symlink and hard-link paths inside `--root` are denied at
+      check time.
+- [x] Headless `list_operations` does not crash on an empty
+      registry.
+- [x] `lc.pyi` + `py.typed` shipped; README states the
+      embedded-only caveat.
+- [x] CI requires Agent suites on the existing Python binding
+      platforms and a Linux persistence-OFF gate.
+- [x] Additive bindings stayed on the Python side; Lua bridges
+      were not rewritten for this layer.
 
-## 10. Remaining product choices (non-blocking for WP0)
+v1 exits closed by the F1–F3 follow-up:
 
-1. **Default `--root`:** require the flag, or default to the process
-   cwd? Recommendation: require at least one `--root` in production
-   client configs; tests pass an explicit temp root.
-2. **`--load-lc-uipy`:** ship the flag in v1 for discovery, or wait?
-   Recommendation: wait; empty registry is honest for a headless host.
-3. **Bind `Document.entityByID` / `blockByName` in WP0?**
-   Recommendation: yes, additive and useful, but DocumentView must
-   not depend on the new bindings landing first.
+- [x] Every v1 creatable entity type round-trips JSON with
+      field-level geometry preserved within `1e-9`.
+- [x] `manifest()` matches `create_entity` and `resources/list`.
+- [x] Persistence ON: a **fresh** `lcagentd` reloads a saved DXF
+      with matching Line/Circle/Arc counts.
+- [x] Concurrency proof uses overlapping MCP requests.
+- [x] Windows can run the live MCP stdio session.
+- [x] Stub smoke checks names against `manifest()`.
+- [x] `doxygen/MCP.md` describes the shipped host.
+
+## 10. Product choices now closed by the implementation
+
+1. **Default `--root`:** shipped default is the process cwd.
+   Documented client configs still pass an explicit `--root`.
+2. **`--load-lc-uipy`:** not shipped. Empty registry is the
+   headless default.
+3. **Bind `Document.entityByID` / `blockByName`:** shipped and
+   used by query, restore, and resource lookup.
+
+## 11. Remaining gaps after the 2027-01-01 review
+
+### 11.1 Confirmed contract bugs  **closed**
+
+1. `_keep_unsupported` keeps a live unsupported entity only when
+   the live id exists and the live type matches the snapshot type.
+   `Hatch` and `CADEntity` alias each other because unbound Hatch
+   appears as `CADEntity`. A Hatch-typed spec does not keep a live
+   Image or a live Line.
+2. `save_document` rejects an unknown `type` with `LcOperationError`.
+3. `resources/list` advertises `lcagent://entity/<id>` as a template
+   and as concrete current entity URIs, including block children.
+4. Manifest marks `ScriptCustomEntity` create as `no`, matching
+   `create_entity`.
+5. `list_operations.gui` and `manifest().gates.gui` both use
+   `find_spec("lcgui")`.
+6. `query_entities` without `id` includes block children.
+7. Snapshot/restore serializes bound `metaInfo` color, line width,
+   and line pattern values.
+8. Restore replaces existing layer, block, and pattern properties
+   inside the single undo-able transaction. Rebuilt entities hold
+   the snapshot layer, block, and pattern objects that the
+   transaction installs. Classify-before-mutate still leaves a
+   refused restore unchanged.
+
+### 11.2 Test, CI, and documentation gaps  **closed**
+
+1. Shared creatable-type restore asserts field-level geometry
+   within `1e-9`.
+2. Persistence-ON stdio save reloads in a fresh `lcagentd` process
+   and compares Line/Circle/Arc counts.
+3. Concurrency proof overlaps JSON-RPC `tools/call` requests.
+4. Agent tests cover `modify_entities` Move and Remove. Move/Copy/
+   Rotate/Scale now `Push` the selected entities onto the
+   `EntityBuilder` stack before the operation.
+5. Headless `list_operations` asserts an empty registry.
+6. The live MCP stdio session is portable and no longer compiled
+   out on Windows.
+7. Stubs cover Spline tangents/`fitTolerance`/`normal`, dimension
+   accessors, `File.importFile`/`exportFile`, `metaInfo` accessors,
+   and `MText(CADEntity, TextBase)`.
+8. `doxygen/MCP.md` describes the shipped host.
+
+Existing Agent suite lists already require every Agent suite, so
+the new tests in those suites run wherever Agent suites already
+run. No CI filter was narrowed.
+
+### 11.3 Residual limitations aligned with v1 scope
+
+- Hatch remains unbound; Image remains serialize-only.
+- CustomEntity / ScriptCustomEntity reconstruct as a
+  storage-backed Insert unless a plugin callback upgrades a
+  waiting Insert (`documentimpl.cpp:58-65`).
+- Restore keeps a live unsupported entity in its current state.
+- Sandbox checks then opens; a replacement between those steps
+  is still possible.
+- `load_document` always uses `LIBDXFRW` and can keep a partial
+  import.
+- MCP `initialize` is not required before later methods.
+- `tools/call` does not validate `inputSchema`.
+- `--unrestricted` remains an explicit escape hatch.
+- `DxfLinePatternByBlock` entity meta cannot be reconstructed from
+  Python because that type has no bound constructor; snapshot
+  records it under `metaInfo.unexpressed`.
+- Restore does not remove extra live document meta that the
+  snapshot omits.
+- Image snapshots remain serialize-only and do not set
+  `unsupported`.
+- Restore still rebuilds CustomEntity children from
+  `blocks[].entities`.
+- Kernel `ReplaceBlock` does not rewrite `Insert.displayBlock`.
+  Restore rebuilds Insert entities against the snapshot block, so
+  a restored Insert points at the restored block. Undo returns
+  the pre-restore Insert pointer.
 
 ## Changelog
 
+- **v5 (2027-01-01 F1–F3 follow-up):** closed the v4 contract,
+  test, CI, and documentation gaps. Restore now round-trips bound
+  entity meta and replaces existing layer/block/pattern properties.
+  Rebuilt entities bind to those restored meta objects.
+  `query_entities` includes block children. `save_document` rejects
+  unknown types. Manifest, GUI gate, and `resources/list` match the
+  shipped tools. Tests cover field-level restore, fresh-process DXF
+  reload, overlapping JSON-RPC writes, `modify_entities`, empty
+  headless registry, stub names, and a portable live stdio session.
+  `doxygen/MCP.md` describes `lcagentd`. Section 11.3 residuals
+  remain.
+- **v4 (2027-01-01 deep review):** re-verified the shipped tree
+  after PR 466. Recorded `lcagent` / `lcagentd`,
+  `runStringEx`, `Document.entityByID` / `blockByName`, protocol
+  `2025-11-25`, stdout isolation, and the restore/sandbox
+  contracts that landed in `619debbc`. Closed the v3 product
+  choices from the implementation. Split definition-of-done into
+  held and open exits. Added the remaining contract, test, CI,
+  and documentation gaps, including the stale `doxygen/MCP.md`
+  RFC merged in PR 467.
 - **v3 (2026-12-31 deep review):** re-verified every v2 citation
-  against the current tree. Isolated CPython (`PyConfig` isolated,
-  no `PYTHONPATH`, staged runtime without site-packages) is now a
-  first-class constraint; `lcunittest` uses that runtime too.
-  `luacmdinterface` is documented as a GLFW/OpenGL render CLI and is
-  no longer the MCP host; v1 host is new `lcagentd`. Headless
-  `operation_registry` starts empty because only `LuaInterface` loads
-  `lcUIPy`. Undo requires a C++ `commitProcessEvent` connection.
-  Python `Document` lacks `entityByID` / `blockByName`. Image has no
-  builder; Hatch is unbound. `File.open` appends. v1 MCP is a
-  stdlib stdio server (spec 2026-07-28), not a vendored SDK and not
-  an asyncio worker pool. Closed v2 open questions. Effort revised
-  to ~6-7.5 weeks.
+  against the pre-implementation tree. Isolated CPython became a
+  first-class constraint. v1 host became new `lcagentd`. v1 MCP
+  became a stdlib stdio server.
 - **v2:** corrected the fundamental architecture — `lc` is an
-  embedded pybind11 module, so `lcagent` is an injected data package;
-  added `lc.operation_registry` as the discovery source; added
-  `WITH_PYTHONSCRIPT` / `WITH_PERSISTENCE` gating.
-- **v1:** initial 7-WP plan (assumed a standalone `lcagent` package).
+  embedded pybind11 module, so `lcagent` is an injected data
+  package.
+- **v1:** initial 7-WP plan (assumed a standalone `lcagent`
+  package).

@@ -19,6 +19,10 @@ class DocumentView:
     def list_entities(self) -> List[Any]:
         return list(self.document.entityContainer().asVector(32767))
 
+    def list_all_entities(self) -> List[Any]:
+        """Model-space entities plus children assigned to document blocks."""
+        return _all_entities(self.document)
+
     def get_by_id(self, entity_id: int) -> Any:
         if hasattr(self.document, "entityByID"):
             entity = self.document.entityByID(int(entity_id))
@@ -143,9 +147,10 @@ def _layer_from_spec(
     pattern = None
     pattern_name = spec.get("linePattern")
     if pattern_name:
-        pattern = document.linePatternByName(str(pattern_name))
-        if pattern is None and pending_patterns is not None:
+        if pending_patterns is not None:
             pattern = pending_patterns.get(str(pattern_name))
+        if pattern is None:
+            pattern = document.linePatternByName(str(pattern_name))
         if pattern is None:
             raise LcNotFoundError(
                 "Line pattern not found",
@@ -241,6 +246,17 @@ def _all_entities(document: Any) -> List[Any]:
     return entities
 
 
+_HATCH_TYPE_ALIASES = frozenset(("Hatch", "CADEntity"))
+
+
+def _unsupported_types_match(live_type: str, spec_type: Optional[str]) -> bool:
+    if not spec_type:
+        return False
+    if live_type == spec_type:
+        return True
+    return live_type in _HATCH_TYPE_ALIASES and spec_type in _HATCH_TYPE_ALIASES
+
+
 def _keep_unsupported(document: Any, spec: Dict[str, Any]) -> bool:
     entity_id = spec.get("id")
     if entity_id is None:
@@ -252,9 +268,7 @@ def _keep_unsupported(document: Any, spec: Dict[str, Any]) -> bool:
     spec_type = spec.get("type")
     if live_type in CREATE_TYPES:
         return False
-    if spec_type and live_type != spec_type and spec_type not in ("Hatch", "CADEntity"):
-        return live_type not in CREATE_TYPES and bool(spec.get("unsupported"))
-    return True
+    return _unsupported_types_match(live_type, spec_type)
 
 
 def _require_named_meta(document: Any, snapshot_doc: Dict[str, Any], spec: Dict[str, Any]) -> None:
@@ -271,25 +285,136 @@ def _require_named_meta(document: Any, snapshot_doc: Dict[str, Any], spec: Dict[
             raise LcNotFoundError("Block not found", data={"block": name})
 
 
-def _missing_meta_ops(document: Any, snapshot_doc: Dict[str, Any]) -> List[Any]:
-    ops: List[Any] = []
-    pending_patterns: Dict[str, Any] = {}
+def _almost_equal(left: float, right: float) -> bool:
+    return abs(float(left) - float(right)) < 1e-9
+
+
+def _pattern_matches(live: Any, spec: Dict[str, Any]) -> bool:
+    if live is None:
+        return False
+    if hasattr(live, "description") and str(live.description()) != str(spec.get("description", "")):
+        return False
+    live_path = [float(item) for item in live.path()] if hasattr(live, "path") else []
+    spec_path = [float(item) for item in spec.get("path") or []]
+    if len(live_path) != len(spec_path):
+        return False
+    return all(_almost_equal(a, b) for a, b in zip(live_path, spec_path))
+
+
+def _layer_matches(live: Any, spec: Dict[str, Any]) -> bool:
+    if live is None:
+        return False
+    if bool(live.isFrozen()) != bool(spec.get("frozen", False)):
+        return False
+    color_spec = spec.get("color") or {}
+    color = live.color()
+    if (
+        int(color.redI()) != int(color_spec.get("r", 255))
+        or int(color.greenI()) != int(color_spec.get("g", 255))
+        or int(color.blueI()) != int(color_spec.get("b", 255))
+        or int(color.alphaI()) != int(color_spec.get("a", 255))
+    ):
+        return False
+    line_width = live.lineWidth()
+    live_width = float(line_width.width()) if line_width is not None else 1.0
+    if not _almost_equal(live_width, float(spec.get("lineWidth", 1.0))):
+        return False
+    live_pattern = live.linePattern()
+    live_name = live_pattern.name() if live_pattern is not None else None
+    spec_name = spec.get("linePattern")
+    return (live_name or None) == (str(spec_name) if spec_name else None)
+
+
+def _block_matches(live: Any, spec: Dict[str, Any]) -> bool:
+    if live is None:
+        return False
+    base = spec.get("base") or {"x": 0.0, "y": 0.0, "z": 0.0}
+    live_base = live.base()
+    if not (
+        _almost_equal(live_base.x(), base.get("x", 0.0))
+        and _almost_equal(live_base.y(), base.get("y", 0.0))
+        and _almost_equal(live_base.z(), base.get("z", 0.0))
+    ):
+        return False
+    live_custom = isinstance(live, lc.meta.CustomEntityStorage)
+    spec_custom = bool(spec.get("custom"))
+    if live_custom != spec_custom:
+        return False
+    if spec_custom:
+        if live.pluginName() != (spec.get("pluginName") or ""):
+            return False
+        if live.entityName() != (spec.get("entityName") or spec["name"]):
+            return False
+        live_params = {str(k): str(v) for k, v in dict(live.params()).items()}
+        spec_params = {str(k): str(v) for k, v in dict(spec.get("params") or {}).items()}
+        if live_params != spec_params:
+            return False
+    return True
+
+
+class RestoreMeta:
+    """Snapshot meta objects and the operations that install them."""
+
+    def __init__(self) -> None:
+        self.ops: List[Any] = []
+        self.layers: Dict[str, Any] = {}
+        self.blocks: Dict[str, Any] = {}
+        self.patterns: Dict[str, Any] = {}
+
+
+def _prepare_restore_meta(document: Any, snapshot_doc: Dict[str, Any]) -> RestoreMeta:
+    """Build the meta objects restore will install, without mutating yet.
+
+    Rebuilt entities must point at these objects. Looking names up on the
+    live document would bake in the pre-restore layer, block, and pattern
+    pointers, and a later replace would leave those entities behind.
+    Pattern replacement uses remove plus add because ReplaceLinePattern
+    does not undo.
+    """
+    prepared = RestoreMeta()
+    replaced_patterns = set()
     for pattern_spec in snapshot_doc.get("linePatterns") or []:
-        if document.linePatternByName(pattern_spec["name"]) is None:
-            pattern = _pattern_from_spec(pattern_spec)
-            pending_patterns[str(pattern_spec["name"])] = pattern
-            ops.append(lc.operation.AddLinePattern.new(document, pattern))
+        name = str(pattern_spec["name"])
+        live = document.linePatternByName(pattern_spec["name"])
+        if live is None:
+            rebuilt = _pattern_from_spec(pattern_spec)
+            prepared.patterns[name] = rebuilt
+            prepared.ops.append(lc.operation.AddLinePattern.new(document, rebuilt))
+        elif not _pattern_matches(live, pattern_spec):
+            rebuilt = _pattern_from_spec(pattern_spec)
+            prepared.patterns[name] = rebuilt
+            replaced_patterns.add(name)
+            prepared.ops.append(lc.operation.RemoveLinePattern.new(document, live))
+            prepared.ops.append(lc.operation.AddLinePattern.new(document, rebuilt))
+        else:
+            prepared.patterns[name] = live
     for layer_spec in snapshot_doc.get("layers") or []:
-        if document.layerByName(layer_spec["name"]) is None:
-            ops.append(
-                lc.operation.AddLayer.new(
-                    document, _layer_from_spec(document, layer_spec, pending_patterns)
-                )
-            )
+        name = str(layer_spec["name"])
+        live = document.layerByName(layer_spec["name"])
+        pattern_name = layer_spec.get("linePattern")
+        pattern_changed = bool(pattern_name) and str(pattern_name) in replaced_patterns
+        rebuilt = _layer_from_spec(document, layer_spec, prepared.patterns)
+        if live is None:
+            prepared.layers[name] = rebuilt
+            prepared.ops.append(lc.operation.AddLayer.new(document, rebuilt))
+        elif not _layer_matches(live, layer_spec) or pattern_changed:
+            prepared.layers[name] = rebuilt
+            prepared.ops.append(lc.operation.ReplaceLayer.new(document, live, rebuilt))
+        else:
+            prepared.layers[name] = live
     for block_spec in snapshot_doc.get("blocks") or []:
-        if _block_by_name(document, block_spec["name"]) is None:
-            ops.append(lc.operation.AddBlock.new(document, _block_from_spec(block_spec)))
-    return ops
+        name = str(block_spec["name"])
+        live = _block_by_name(document, block_spec["name"])
+        rebuilt = _block_from_spec(block_spec)
+        if live is None:
+            prepared.blocks[name] = rebuilt
+            prepared.ops.append(lc.operation.AddBlock.new(document, rebuilt))
+        elif not _block_matches(live, block_spec):
+            prepared.blocks[name] = rebuilt
+            prepared.ops.append(lc.operation.ReplaceBlock.new(document, live, rebuilt))
+        else:
+            prepared.blocks[name] = live
+    return prepared
 
 
 def restore(snapshot_doc: Dict[str, Any], document: Any) -> Dict[str, Any]:
@@ -336,28 +461,16 @@ def restore(snapshot_doc: Dict[str, Any], document: Any) -> Dict[str, Any]:
                 data={"linePattern": str(pattern_name), "layer": layer_spec.get("name")},
             )
 
-    meta_ops = _missing_meta_ops(document, snapshot_doc)
-    applied: List[Any] = []
-    try:
-        # Builders resolve layers and blocks by name, so missing meta has to
-        # exist while entities are constructed. Undo that temporary apply
-        # before the single restore transaction redoes the same operations.
-        for op in meta_ops:
-            op.execute()
-            applied.append(op)
-        built_children = [build_entity(spec, document) for spec in rebuild_children]
-        built_model = [build_entity(spec, document) for spec in rebuild_model]
-    except Exception:
-        for op in reversed(applied):
-            op.undo()
-        raise
-    for op in reversed(applied):
-        op.undo()
+    prepared = _prepare_restore_meta(document, snapshot_doc)
+    # Construct against the snapshot meta objects before the document
+    # changes. A failed rebuild then leaves the live drawing untouched.
+    built_children = [build_entity(spec, document, prepared) for spec in rebuild_children]
+    built_model = [build_entity(spec, document, prepared) for spec in rebuild_model]
 
     transaction = lc.operation.Builder(document, "lcagent restore")
-    for op in meta_ops:
-        transaction.append(op)
-
+    # Remove first so replace operations do not rewrite the entities that
+    # undo must put back, then install snapshot meta, then insert rebuilds
+    # that already hold those meta objects.
     removable = [
         entity for entity in _all_entities(document) if int(entity.id()) not in keep_ids
     ]
@@ -368,6 +481,9 @@ def restore(snapshot_doc: Dict[str, Any], document: Any) -> Dict[str, Any]:
         remover.appendOperation(lc.operation.Push.new())
         remover.appendOperation(lc.operation.Remove.new())
         transaction.append(remover)
+
+    for op in prepared.ops:
+        transaction.append(op)
 
     if built_children:
         child_adder = lc.operation.EntityBuilder.new(document)

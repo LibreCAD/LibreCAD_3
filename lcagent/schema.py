@@ -347,8 +347,14 @@ def _entity_support() -> Dict[str, Dict[str, str]]:
                     "Tangentable", "UnmanagedDraggable", "Dimension", "TextBase",
                     "LWVertex2D"):
             continue
-        if name in CREATE_TYPES or name == "ScriptCustomEntity":
+        if name in CREATE_TYPES:
             support[name] = {"create": "yes", "read": "yes"}
+        elif name == "ScriptCustomEntity":
+            support[name] = {
+                "create": "no",
+                "read": "yes",
+                "note": "create_entity accepts only the v1 creatable type set",
+            }
         elif name == "Image":
             support[name] = {"create": "unsupported", "read": "yes"}
         elif name == "Hatch":

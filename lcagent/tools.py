@@ -15,7 +15,7 @@ from .errors import (
     LcPersistenceNotAvailable,
     LcUnsupportedEntity,
 )
-from .registry import list_operations
+from .registry import gui_available, list_operations
 from .runtime import (
     current_document,
     current_undo_manager,
@@ -55,7 +55,7 @@ def tool_query_entities(arguments: Optional[Dict[str, Any]] = None) -> Dict[str,
         except LcNotFoundError:
             return {"entities": [], "count": 0}
     else:
-        entities = view.list_entities()
+        entities = view.list_all_entities()
     for entity in entities:
         payload = to_json(entity, view.document)
         if args.get("layer") and payload.get("layer") != args["layer"]:
@@ -98,6 +98,10 @@ def tool_modify_entities(arguments: Optional[Dict[str, Any]] = None) -> Dict[str
     builder = lc.operation.EntityBuilder.new(_document())
     for entity in entities:
         builder.appendEntity(entity)
+    # EntityBuilder applies stack operations to the working set produced by
+    # Push. Without Push, Move/Copy/Rotate/Scale see an empty queue and leave
+    # the appended entities unchanged.
+    builder.appendOperation(lc.operation.Push.new())
 
     if operation == "Move":
         offset = args.get("offset") or {}
@@ -131,7 +135,6 @@ def tool_modify_entities(arguments: Optional[Dict[str, Any]] = None) -> Dict[str
             )
         )
     elif operation == "Remove":
-        builder.appendOperation(lc.operation.Push.new())
         builder.appendOperation(lc.operation.Remove.new())
     else:
         raise LcOperationError(
@@ -214,7 +217,15 @@ def tool_save_document(arguments: Optional[Dict[str, Any]] = None) -> Dict[str, 
     file_type = lc.persistence.File.Type.LIBDXFRW_DXF_R2000
     requested = args.get("type")
     if requested:
-        file_type = getattr(lc.persistence.File.Type, str(requested), file_type)
+        type_name = str(requested)
+        type_enum = lc.persistence.File.Type
+        allowed = [name for name in dir(type_enum) if name.startswith("LIB")]
+        if type_name not in allowed:
+            raise LcOperationError(
+                "Unknown save type",
+                data={"type": type_name, "allowed": allowed},
+            )
+        file_type = getattr(type_enum, type_name)
     ok = lc.persistence.File.save(_document(), path, file_type)
     if not ok:
         raise LcOperationError(
@@ -229,7 +240,7 @@ def tool_list_operations(arguments: Optional[Dict[str, Any]] = None) -> Dict[str
     return {
         "operations": operations,
         "count": len(operations),
-        "gui": False if not operations else True,
+        "gui": gui_available(),
     }
 
 
